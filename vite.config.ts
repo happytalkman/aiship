@@ -1,4 +1,3 @@
-import { localAuth } from "./scripts/vite/local-auth";
 import vinext from "vinext";
 import { defineConfig } from "vite";
 import { readExecutionProfile } from "./scripts/execution-profile.mjs";
@@ -39,13 +38,19 @@ export default defineConfig(async () => {
     plugins: [
       vinext(),
       sites({ portable: !managedLinux }),
-      !managedLinux && localAuth(),
       cloudflare({
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },
         inspectorPort: false,
         config: {
           main: "./worker/index.ts",
           r2_buckets: [{ binding: "BUCKET", bucket_name: "local" }],
+          d1_databases: [
+            {
+              binding: "DB",
+              database_name: "local",
+              database_id: "00000000-0000-4000-8000-000000000000",
+            },
+          ],
           compatibility_flags: ["nodejs_compat"],
         },
       }),

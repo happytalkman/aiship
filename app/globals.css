@@ -1326,3 +1326,9 @@ footer .account-link:hover {
   border-radius: 10px;
   margin-bottom: 10px;
 }
+.account-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+}

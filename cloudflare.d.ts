@@ -1,6 +1,7 @@
 declare namespace Cloudflare {
   interface Env {
     BUCKET: R2Bucket;
-    PORTAL_ADMIN_ID?: string;
+    DB: D1Database;
+    PORTAL_ADMIN_BOOTSTRAP?: string;
   }
 }

@@ -1,0 +1,133 @@
+.portal-auth {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 36px 20px;
+  background: linear-gradient(
+      115deg,
+      rgba(3, 24, 53, 0.58),
+      rgba(3, 24, 53, 0.83)
+    ),
+    url(/hero.png) center 45% / cover #082849;
+}
+.auth-card {
+  width: min(100%, 440px);
+  padding: 36px 40px 28px;
+  background: white;
+  border-radius: 24px;
+  box-shadow: 0 18px 75px #00163342;
+}
+.auth-back,
+.auth-title,
+.auth-bottom {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.auth-back {
+  font-size: 14px;
+  color: var(--muted);
+  width: fit-content;
+}
+.auth-title {
+  margin: 32px 0 18px;
+  gap: 12px;
+  font-weight: 700;
+  color: #15539f;
+}
+.auth-title img {
+  border-radius: 12px;
+}
+.auth-card h1 {
+  text-shadow: none;
+  font-size: 30px;
+  letter-spacing: -0.04em;
+  margin-bottom: 10px;
+}
+.auth-card p,
+.auth-card small,
+.auth-bottom {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.auth-card form {
+  display: grid;
+  gap: 18px;
+  margin-top: 26px;
+}
+.auth-card label {
+  display: block;
+  font-weight: 650;
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+.auth-card input {
+  display: block;
+  border: 1px solid #cad6e2;
+  width: 100%;
+  height: 50px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: #f9fbfe;
+  min-width: 0;
+  font-size: 16px;
+}
+.password-field {
+  position: relative;
+}
+.password-field input {
+  padding-right: 52px;
+}
+.password-field button {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  width: 50px;
+  color: #526b86;
+}
+.password-field svg {
+  width: 20px;
+}
+.auth-submit {
+  font-weight: 700;
+  color: white;
+  background: #065fd3;
+  height: 52px;
+  border-radius: 10px;
+  margin-top: 6px;
+}
+.auth-submit:hover {
+  background: #0349a5;
+}
+.auth-card [role="alert"] {
+  color: #b21c32;
+}
+.auth-card .auth-success {
+  color: #006849;
+}
+.auth-bottom {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  margin-top: 24px;
+  justify-content: center;
+  font-size: 14px;
+}
+@media (max-width: 500px) {
+  .portal-auth {
+    padding: 18px 14px;
+  }
+  .auth-card {
+    padding: 26px 22px 22px;
+    border-radius: 18px;
+  }
+  .auth-title {
+    margin: 24px 0 16px;
+  }
+  .auth-card h1 {
+    font-size: 26px;
+  }
+}
