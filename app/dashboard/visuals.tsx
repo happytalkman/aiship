@@ -1,4 +1,5 @@
 import { AlertTriangle, Boxes, Radio, WifiOff } from "lucide-react";
+import type { EventRow } from "@/lib/incidents";
 import { hour, mean, network, totals, type Vessel } from "@/lib/fleet";
 
 export function PatrolBoat() {
@@ -161,7 +162,7 @@ function Trend({ vessels }: { vessels: Vessel[] }) {
   );
 }
 
-export type EventRow = Vessel["incidents"][number] & { ship: string };
+
 export function Metrics({
   vessels,
   events,

@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
+  Download,
+  Search,
   ArrowLeft,
   ChevronDown,
   ChevronRight,
@@ -26,13 +28,27 @@ import {
   interval,
   delayedAfter,
   slowMs,
-  hour,
-  summarize,
+  fleetSchema,
+  orderedFleet,
+  type RosterOrder,
   network,
   type Report,
   type Vessel,
 } from "@/lib/fleet";
-import { Metrics, PatrolBoat, type EventRow } from "./visuals";
+import { Metrics, PatrolBoat } from "./visuals";
+import { useSession } from "../account";
+import { download } from "./download";
+import { Handover } from "./handover";
+import { ImportFleet } from "./import-fleet";
+import {
+  duration,
+  recentIncidents,
+  incidentCsv,
+  kstTime,
+  filterIncidents,
+  type EventRow,
+  type IncidentFilter,
+} from "@/lib/incidents";
 import "./dashboard.css";
 
 const fmt = new Intl.DateTimeFormat("ko-KR", {
@@ -52,7 +68,22 @@ function stamp(s: string, day = false) {
   return (day ? dateFmt.format(date) + " " : "") + fmt.format(date);
 }
 function useFeed() {
-  const [data, receive] = useState<Report>();
+  const [snapshot, receive] = useState<{ report: Report; received: number }>();
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (!snapshot) return;
+    const { report, received } = snapshot;
+    const remaining =
+      delayedAfter -
+      (report.serverTime - Date.parse(report.fleet.measuredAt)) -
+      (Date.now() - received);
+    if (remaining <= 0) {
+      setExpired(true);
+      return;
+    }
+    const timer = setTimeout(() => setExpired(true), remaining);
+    return () => clearTimeout(timer);
+  }, [snapshot]);
   const [paused, pause] = useState(false);
   const [failed, fail] = useState(false);
   const [busy, pending] = useState(false);
@@ -72,7 +103,17 @@ function useFeed() {
           throw Error();
         const report = (await r.json()) as Report;
         if (!done) {
-          receive(report);
+          if (
+            !Number.isFinite(report?.serverTime) ||
+            !["demo", "telemetry"].includes(report.mode) ||
+            !fleetSchema.safeParse(report.fleet).success
+          )
+            throw Error();
+          setExpired(
+            report.serverTime - Date.parse(report.fleet.measuredAt) >=
+              delayedAfter
+          );
+          receive({ report, received: Date.now() });
           fail(false);
         }
       })
@@ -91,7 +132,9 @@ function useFeed() {
   }, [tick]);
   useEffect(() => {
     if (paused) return;
-    const timer = setInterval(refresh, interval);
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, interval);
     function resume() {
       if (!document.hidden) refresh();
     }
@@ -102,7 +145,8 @@ function useFeed() {
     };
   }, [paused, refresh]);
   return {
-    data,
+    snapshot,
+    stale: expired,
     failed,
     paused,
     busy,
@@ -133,14 +177,33 @@ function Roster({
   choose: (name: string) => void;
 }) {
   const [filter, set] = useState(false);
-  const rows = vessels.map((v) => ({ ...summarize(v), name: v.name }));
+  const [order, sort] = useState<RosterOrder>("기본순");
+  const rows = orderedFleet(vessels, order);
   const issues = rows.filter((r) => r.condition !== "정상");
   return (
     <section className="sheet">
-      <div className="sheet-head">
+      <div className="sheet-head roster-head">
         <h2>
-          함정별 현황 <small>{vessels.length}척</small>
+          함정별 현황{" "}
+          <small>
+            {filter ? issues.length + "/" : ""}
+            {vessels.length}척
+          </small>
         </h2>
+        <label className="roster-order">
+          <select
+            value={order}
+            aria-label="함정 정렬"
+            onChange={(e) => sort(e.target.value as RosterOrder)}
+          >
+            {["기본순", "장애 우선", "가동률 낮은 순", "응답 느린 순"].map(
+              (o) => (
+                <option key={o}>{o}</option>
+              )
+            )}
+          </select>
+          <ChevronDown />
+        </label>
         <button
           className="filter"
           aria-pressed={filter}
@@ -157,7 +220,7 @@ function Roster({
         <span>미해결</span>
         <span />
       </div>
-      <div className="roster-scroll">
+      <div className="roster-scroll" key={order + filter}>
         {(filter ? issues : rows).map(({ name, status, active, counts }) => (
           <button
             key={name}
@@ -243,54 +306,118 @@ function Incidents({
   events,
   choose,
   time,
+  demo,
 }: {
+  demo: boolean;
   events: EventRow[];
   choose: (s: string) => void;
   time: number;
 }) {
-  const [filter, set] = useState("전체");
-  const shown = events.filter(
-    (e) => filter === "전체" || (e.resolvedAt ? "복구" : "미해결") === filter
-  );
+  const [filter, set] = useState<IncidentFilter>("전체");
+  const [query, search] = useState("");
+  const [limit, setLimit] = useState(50);
+  const shown = filterIncidents(events, filter, query);
+  function exportRows() {
+    const stamp = kstTime(time).replace(/[^0-9]/g, "");
+    download(
+      (demo ? "시뮬레이션-" : "") + "장애현황-" + stamp + ".csv",
+      incidentCsv(shown, time, demo),
+      "text/csv;charset=utf-8"
+    );
+  }
   return (
     <section className="sheet incident-list">
       <div className="sheet-head">
         <h2>장애 발생 현황</h2>
         <div className="tabs">
-          {["전체", "미해결", "복구"].map((f) => (
-            <button key={f} aria-pressed={filter === f} onClick={() => set(f)}>
+          {(["전체", "미해결", "복구"] as const).map((f) => (
+            <button
+              key={f}
+              aria-pressed={filter === f}
+              onClick={() => {
+                set(f);
+                setLimit(50);
+              }}
+            >
               {f}
             </button>
           ))}
         </div>
       </div>
-      <div className="timeline">
-        {shown.map(({ title, ship, startedAt, resolvedAt }, index) => (
-          <div
-            key={ship + startedAt + title + index}
-            data-tone={resolvedAt ? "ok" : "alarm"}
-            className="event"
-          >
-            <span className="event-icon">
-              {resolvedAt ? <CircleCheck /> : <CircleAlert />}
-            </span>
-            <div>
-              <strong>{title}</strong>
-              <small>
-                <button onClick={() => choose(ship)}>{ship}</button> ·{" "}
-                {stamp(
-                  startedAt,
-                  dateFmt.format(new Date(startedAt)) !== dateFmt.format(time)
-                ).slice(0, -3)}{" "}
-                발생
-                {resolvedAt && " · " + stamp(resolvedAt).slice(0, 5) + " 복구"}
-              </small>
+      <div className="incident-tools">
+        <label>
+          <Search />
+          <input
+            type="search"
+            placeholder="함정명 또는 장애명"
+            aria-label="장애 검색"
+            value={query}
+            onChange={(e) => {
+              search(e.target.value);
+              setLimit(50);
+            }}
+          />
+        </label>
+        <span role="status">{shown.length}건</span>
+        <button
+          className="filter"
+          disabled={!shown.length}
+          onClick={exportRows}
+          aria-label="검색 결과 CSV 다운로드"
+          title="검색 결과 CSV 다운로드"
+        >
+          <Download />
+          CSV
+        </button>
+      </div>
+      <div className="timeline" key={filter + ":" + query}>
+        {shown.slice(0, limit).map((event, index) => {
+          const { title, ship, startedAt, resolvedAt } = event;
+          return (
+            <div
+              key={ship + startedAt + title + index}
+              data-tone={resolvedAt ? "ok" : "alarm"}
+              className="event"
+            >
+              <span className="event-icon">
+                {resolvedAt ? <CircleCheck /> : <CircleAlert />}
+              </span>
+              <div>
+                <strong>{title}</strong>
+                <small>
+                  <button onClick={() => choose(ship)}>{ship}</button> ·{" "}
+                  {stamp(
+                    startedAt,
+                    dateFmt.format(new Date(startedAt)) !== dateFmt.format(time)
+                  ).slice(0, -3)}{" "}
+                  발생
+                  {resolvedAt &&
+                    " · " +
+                      stamp(
+                        resolvedAt,
+                        dateFmt.format(new Date(startedAt)) !==
+                          dateFmt.format(new Date(resolvedAt))
+                      ).slice(0, -3) +
+                      " 복구"}
+                  {" · "}
+                  {duration(event, time)}
+                  {resolvedAt ? " 소요" : " 경과"}
+                </small>
+              </div>
+              <span className="event-state">
+                {resolvedAt ? "복구" : "미해결"}
+              </span>
             </div>
-            <span className="event-state">
-              {resolvedAt ? "복구" : "미해결"}
-            </span>
-          </div>
-        ))}
+          );
+        })}
+        {shown.length > limit && (
+          <button
+            className="filter more-events"
+            onClick={() => setLimit(limit + 50)}
+          >
+            장애 더 보기 · {shown.length - limit}건 남음
+          </button>
+        )}
         {!shown.length && <p className="no-items">표시할 장애가 없습니다.</p>}
       </div>
       <a className="guide" href="/?menu=issue">
@@ -302,7 +429,9 @@ function Incidents({
   );
 }
 export default function Dashboard() {
-  const { data, failed, paused, busy, refresh, toggle } = useFeed();
+  const { snapshot, stale, failed, paused, busy, refresh, toggle } = useFeed();
+  const data = snapshot?.report;
+  const session = useSession();
   const [ship, select] = useState("");
   const [full, expand] = useState(false);
   const [info, explain] = useState(false);
@@ -315,11 +444,7 @@ export default function Dashboard() {
   const target = fleet?.vessels.find((v) => v.name === ship);
   const vessels = target ? [target] : fleet?.vessels ?? [];
   const t = fleet ? Date.parse(fleet.measuredAt) : 0;
-  const stale = data && data.serverTime - t > delayedAfter;
-  const events = vessels
-    .flatMap((v) => v.incidents.map((e) => ({ ...e, ship: v.name })))
-    .filter((e) => !e.resolvedAt || Date.parse(e.resolvedAt) > t - 24 * hour)
-    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+  const events = recentIncidents(vessels, t);
   function choose(name: string) {
     select(name);
     window.scrollTo(0, 0);
@@ -367,6 +492,24 @@ export default function Dashboard() {
             </label>
           </div>
           <div className="data-tools">
+            {fleet && (
+              <Handover
+                vessels={vessels}
+                measured={t}
+                demo={data?.mode === "demo"}
+                scope={target?.name ?? "전체 함정 " + vessels.length + "척"}
+                warning={[
+                  failed && "수신 실패",
+                  paused && "자동 갱신 정지",
+                  stale && "측정 후 1분 이상 경과",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              />
+            )}
+            {session?.role === "admin" && snapshot && (
+              <ImportFleet current={snapshot} refresh={refresh} />
+            )}
             {data && (
               <button
                 className="source"
@@ -382,7 +525,11 @@ export default function Dashboard() {
               data-tone={failed || stale ? "alarm" : paused ? "warn" : "ok"}
             >
               <i />
-              {fleet ? stamp(fleet.measuredAt, !!stale) + " KST" : "연결 중"}
+              {fleet
+                ? stamp(fleet.measuredAt, !!stale) + " KST"
+                : failed
+                ? "연결 실패"
+                : "연결 중"}
             </span>
             <button
               className="dash-icon"
@@ -416,12 +563,11 @@ export default function Dashboard() {
         )}
         {(failed || paused || stale) && (
           <p role="alert" className="notice warning">
-            {failed
-              ? "관제 데이터를 가져오지 못했습니다."
-              : paused
-              ? "자동 갱신이 일시 정지되었습니다."
-              : "관제 서버의 데이터 수신이 1분 이상 지연되고 있습니다."}{" "}
-            {data && "마지막 측정값을 표시합니다."}
+            {failed && "관제 데이터를 가져오지 못했습니다. "}
+            {paused && "자동 갱신이 일시 정지되었습니다. "}
+            {stale
+              ? "마지막 측정 후 1분 이상 지났습니다."
+              : data && "마지막 측정값을 표시합니다."}
             <button onClick={paused ? toggle : refresh}>
               {paused ? "다시 시작" : "다시 시도"}
             </button>
@@ -437,6 +583,7 @@ export default function Dashboard() {
                 <Roster vessels={vessels} choose={choose} />
               )}
               <Incidents
+                demo={data?.mode === "demo"}
                 key={target?.name}
                 events={events}
                 choose={choose}

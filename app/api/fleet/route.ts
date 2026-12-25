@@ -1,6 +1,12 @@
 import { adminOnly } from "../access";
 import { env } from "cloudflare:workers";
-import { fleetSchema, type Fleet, type Report } from "@/lib/fleet";
+import {
+  fleetLimit,
+  futureTolerance,
+  fleetSchema,
+  type Fleet,
+  type Report,
+} from "@/lib/fleet";
 import { simulation } from "./demo";
 
 export const dynamic = "force-dynamic";
@@ -24,11 +30,21 @@ export const PUT = adminOnly(async (request: Request) => {
   )
     return new Response(null, { status: 415 });
   const size = Number(request.headers.get("content-length"));
-  if (!size || size > 1024 * 1024) return new Response(null, { status: 413 });
+  if (!size || size > fleetLimit) return new Response(null, { status: 413 });
   const result = fleetSchema.safeParse(await request.json().catch(() => null));
-  if (!result.success || Date.parse(result.data.measuredAt) > Date.now() + 5000)
+  if (
+    !result.success ||
+    Date.parse(result.data.measuredAt) > Date.now() + futureTolerance
+  )
     return new Response(null, { status: 400 });
   const previous = await env.BUCKET.head(key);
+  // A manual import is approved against the snapshot seen in the preview.
+  const base = request.headers.get("x-fleet-base");
+  if (
+    base !== null &&
+    base !== (previous ? previous.customMetadata?.time : "demo")
+  )
+    return new Response(null, { status: 409 });
   const time = Date.parse(result.data.measuredAt);
   if (previous && Number(previous.customMetadata?.time) >= time)
     return new Response(null, { status: 409 });
