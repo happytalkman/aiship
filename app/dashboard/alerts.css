@@ -146,6 +146,23 @@ dialog.fleet-alerts {
 }
 .alert-foot {
   padding-block: 15px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.alert-foot p {
+  flex: 1 1 230px;
+}
+.alert-foot [role="alert"] {
+  color: var(--amber);
+}
+.alert-foot > div {
+  display: flex;
+  gap: 8px;
+}
+.alert-foot > :last-child:not(p) {
+  margin-left: auto;
 }
 @media (max-width: 760px) {
   .data-tools .alerts-open {

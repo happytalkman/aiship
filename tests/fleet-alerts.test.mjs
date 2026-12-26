@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { updateAlerts, markRead, alertLimit } from "../lib/fleet-alerts.ts";
+import {
+  updateAlerts,
+  markRead,
+  alertLimit,
+  restoreAlerts,
+  saveAlerts,
+  alertStorageKey,
+} from "../lib/fleet-alerts.ts";
 
 const at = (seconds) =>
   new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
@@ -98,4 +105,109 @@ test("최근 50건 유지, 자료 구분 전환 시 이전 기록 제거", () =>
     updateAlerts(log, { ...report(80, items), mode: "demo" }).items.length,
     0
   );
+});
+
+function useTab(t) {
+  const storage = new Map();
+  globalThis.window = {
+    sessionStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+    },
+  };
+  t.after(() => {
+    delete globalThis.window;
+  });
+  return storage;
+}
+
+test("새로고침 후 개별 확인과 모두 확인을 유지하고 장비 대장 및 응답 이력을 저장하지 않음", (t) => {
+  const tab = useTab(t);
+  const current = report(10, [incident(1)], null);
+  const active = updateAlerts(begin, current);
+  const read = markRead(active, active.items[0].id);
+  assert.ok(saveAlerts(read));
+  assert.doesNotMatch(tab.get(alertStorageKey), /equipment|rttMs|serverTime/);
+  assert.deepEqual(restoreAlerts(current), read);
+  assert.ok(saveAlerts(markRead(read)));
+  assert.ok(restoreAlerts(current).items.every((item) => item.read));
+});
+
+test("새로고침 도중 복구된 연결과 장애를 한 번만 추가", (t) => {
+  useTab(t);
+  const first = markRead(updateAlerts(begin, report(10, [incident(1)], null)));
+  saveAlerts(first);
+  const next = report(20, [incident(1, 15)]);
+  const restored = updateAlerts(restoreAlerts(next), next);
+  assert.deepEqual(labels(restored), [
+    "연결 복구",
+    "장애 복구",
+    "연결 끊김",
+    "장애 발생",
+  ]);
+  assert.deepEqual(
+    restored.items.map((i) => i.read),
+    [false, false, true, true]
+  );
+  saveAlerts(restored);
+  assert.deepEqual(updateAlerts(restoreAlerts(next), next), restored);
+});
+
+test("측정값이 뒤늦게 도착해도 저장한 알림을 덮어쓰지 않음", (t) => {
+  useTab(t);
+  const active = updateAlerts(begin, report(10, [incident(3)]));
+  saveAlerts(active);
+  const stale = { ...report(8), serverTime: Date.parse(at(20)) };
+  assert.deepEqual(updateAlerts(restoreAlerts(stale), stale), active);
+});
+
+test("시뮬레이션과 실측 기록을 분리하고 손상된 저장값은 초기화", (t) => {
+  const tab = useTab(t);
+  const active = updateAlerts(begin, report(10, [incident(3)]));
+  saveAlerts(active);
+  assert.deepEqual(restoreAlerts({ ...report(20), mode: "demo" }).items, []);
+  for (const raw of [
+    "{broken",
+    "null",
+    JSON.stringify({ ...active, items: [{}] }),
+    JSON.stringify({ ...active, items: [active.items[0], active.items[0]] }),
+    JSON.stringify({ ...active, items: [{ ...active.items[0], time: 1e22 }] }),
+  ]) {
+    tab.set(alertStorageKey, raw);
+    assert.deepEqual(
+      restoreAlerts(report(20)),
+      updateAlerts(undefined, report(20))
+    );
+  }
+});
+
+test("기록을 비운 뒤 같은 측정값으로 재접속해도 지운 알림이 생성되지 않음", (t) => {
+  useTab(t);
+  const current = report(10, [incident(2)], null);
+  const first = updateAlerts(begin, current);
+  saveAlerts({ ...first, items: [] });
+  assert.deepEqual(updateAlerts(restoreAlerts(current), current).items, []);
+  const later = report(20, [incident(2, 18)]);
+  assert.deepEqual(labels(updateAlerts(restoreAlerts(later), later)), [
+    "연결 복구",
+    "장애 복구",
+  ]);
+});
+
+test("저장 접근 거부와 용량 초과 시에도 알림은 메모리에서 동작", (t) => {
+  useTab(t);
+  window.sessionStorage.setItem = () => {
+    throw Error("QuotaExceededError");
+  };
+  assert.equal(saveAlerts(begin), false);
+  Object.defineProperty(window, "sessionStorage", {
+    get() {
+      throw Error("SecurityError");
+    },
+  });
+  const initial = restoreAlerts(report(0));
+  assert.equal(saveAlerts(initial), false);
+  assert.deepEqual(labels(updateAlerts(initial, report(10, [incident(2)]))), [
+    "장애 발생",
+  ]);
 });

@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Bell, CheckCheck, CircleAlert, CircleCheck, X } from "lucide-react";
 import type { Report } from "@/lib/fleet";
 import { kstTime } from "@/lib/incidents";
-import { alertLimit, markRead, updateAlerts } from "@/lib/fleet-alerts";
+import {
+  alertLimit,
+  markRead,
+  updateAlerts,
+  restoreAlerts,
+  saveAlerts,
+} from "@/lib/fleet-alerts";
 import "./alerts.css";
 
 export function FleetAlerts({
@@ -12,10 +18,12 @@ export function FleetAlerts({
   report: Report;
   choose: (ship: string) => void;
 }) {
-  const [log, setLog] = useState(() => updateAlerts(undefined, report));
+  const [log, setLog] = useState(() => restoreAlerts(report));
+  const [saved, setSaved] = useState(true);
+  const [clearing, setClearing] = useState<Set<string>>();
   const [isOpen, setOpen] = useState(false);
   const [onlyUnread, filter] = useState(false);
-  const [dismissed, dismiss] = useState("");
+  const [dismissed, dismiss] = useState(log.items[0]?.id ?? "");
   const dialog = useRef<HTMLDialogElement>(null);
   const latest = log.items[0];
   const latestId = latest?.id;
@@ -26,12 +34,17 @@ export function FleetAlerts({
   }, [report]);
 
   useEffect(() => {
-    if (!latestId) return;
+    setSaved(saveAlerts(log));
+  }, [log]);
+
+  useEffect(() => {
+    if (!latestId || latestId === dismissed) return;
     const timer = setTimeout(() => dismiss(latestId), 9000);
     return () => clearTimeout(timer);
-  }, [latestId]);
+  }, [latestId, dismissed]);
 
   function open() {
+    setClearing(undefined);
     setOpen(true);
     filter(false);
     dismiss(latestId);
@@ -102,8 +115,8 @@ export function FleetAlerts({
         <p className="alert-description">
           {report.mode === "demo" ? "시뮬레이션" : "관제 서버"} · 전체 함정 ·
           한국 시간
-          <br />이 화면을 연 이후 감지한 장애와 네트워크 연결 변화를 최근{" "}
-          {alertLimit}건까지 표시합니다.
+          <br />
+          장애와 네트워크 연결 변화를 최근 {alertLimit}건까지 표시합니다.
         </p>
         <div className="alert-controls">
           <div className="tabs">
@@ -174,9 +187,60 @@ export function FleetAlerts({
             );
           })}
         </div>
-        <p className="alert-foot">
-          확인 상태는 이 탭에서만 유지되며 장애 상태에는 영향을 주지 않습니다.
-        </p>
+        <div className="alert-foot">
+          {clearing ? (
+            <>
+              <p>
+                이 탭의 알림 {clearing.size}건을 지울까요? 실제 장애 기록은
+                유지됩니다.
+              </p>
+              <div>
+                <button
+                  className="filter"
+                  onClick={() => setClearing(undefined)}
+                >
+                  취소
+                </button>
+                <button
+                  className="filter"
+                  onClick={() => {
+                    setLog((prev) => ({
+                      ...prev,
+                      items: prev.items.filter(
+                        (item) => !clearing.has(item.id)
+                      ),
+                    }));
+                    setClearing(undefined);
+                    filter(false);
+                  }}
+                >
+                  지우기
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              {saved ? (
+                <p>알림과 확인 상태는 새로고침해도 이 탭에 유지됩니다.</p>
+              ) : (
+                <p role="alert">
+                  브라우저에 저장할 수 없어 새로고침 시 변경 사항이 사라질 수
+                  있습니다.
+                </p>
+              )}
+              {log.items.length > 0 && (
+                <button
+                  className="filter"
+                  onClick={() =>
+                    setClearing(new Set(log.items.map((item) => item.id)))
+                  }
+                >
+                  기록 지우기
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </dialog>
     </>
   );
