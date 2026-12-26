@@ -125,7 +125,8 @@ function incidentKey(i: Incident) {
 
 export function updateAlerts(
   previous: AlertLog | undefined,
-  report: Report
+  report: Report,
+  limit = alertLimit
 ): AlertLog {
   const now = Date.parse(report.fleet.measuredAt);
   const sameMode = previous && previous.mode === report.mode;
@@ -189,7 +190,7 @@ export function updateAlerts(
         b.time - a.time ||
         Number(b.label.endsWith("복구")) - Number(a.label.endsWith("복구"))
     )
-    .slice(0, alertLimit);
+    .slice(0, limit);
   return { ...baseline, items };
 }
 
@@ -211,17 +212,30 @@ export function recordMeasurement(
   previous: FleetSnapshot | undefined,
   report: Report
 ): FleetSnapshot {
-  if (!previous) return { ...report.fleet, alertEvents: [] };
+  return prepareMeasurement(previous, report).snapshot;
+}
+
+// A large packet can affect more vessels than fit in the history. Filter
+// pushes against the full change set before trimming the stored journal.
+export function prepareMeasurement(
+  previous: FleetSnapshot | undefined,
+  report: Report
+) {
+  if (!previous)
+    return { snapshot: { ...report.fleet, alertEvents: [] }, incoming: [] };
   const before = updateAlerts(undefined, { ...report, fleet: previous });
-  const next = updateAlerts(before, report);
+  const next = updateAlerts(before, report, Infinity);
   const events = previous.alertEvents ?? [];
   const known = new Set(events.map((item) => item.id));
   const incoming = next.items
     .filter((item) => !known.has(item.id))
     .map((item) => ({ ...item, observedAt: next.measuredAt }));
   return {
-    ...report.fleet,
-    alertEvents: [...incoming, ...events].slice(0, alertLimit),
+    snapshot: {
+      ...report.fleet,
+      alertEvents: [...incoming, ...events].slice(0, alertLimit),
+    },
+    incoming,
   };
 }
 

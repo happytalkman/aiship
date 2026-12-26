@@ -4,6 +4,8 @@ import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { providerEndpoint, pushSummary, deliver } from "../lib/fleet-push.ts";
+import { allPush, readFilters, pushFilters } from "../lib/push-filters.ts";
+import { prepareMeasurement } from "../lib/fleet-alerts.ts";
 
 test("같은 측정의 변화만 집계하며 잠금 화면에 함정명과 상세를 보내지 않는다", () => {
   const events = [
@@ -135,4 +137,122 @@ test("서비스 워커는 테스트와 실측을 구별하고 클릭하면 관�
   await pending;
   assert.equal(message, "open-fleet-alerts");
   assert.equal(urls.length, 1);
+});
+
+const batch = [
+  {
+    ship: "가함",
+    label: "장애 발생",
+    detail: "서버 응답 지연",
+    observedAt: 10,
+  },
+  { ship: "가함", label: "장애 복구", detail: "무선 장애", observedAt: 10 },
+  {
+    ship: "나함",
+    label: "장애 발생",
+    detail: "서버 응답 지연",
+    observedAt: 10,
+  },
+  { ship: "나함", label: "연결 끊김", detail: "함정 네트워크", observedAt: 10 },
+  { ship: "가함", label: "연결 복구", detail: "함정 네트워크", observedAt: 10 },
+  { ship: "가함", label: "장애 발생", detail: "무선 장애", observedAt: 9 },
+];
+
+test("기존 구독과 전체 선택은 신규 함정과 장애명을 포함한다", () => {
+  assert.deepEqual(readFilters(null), allPush);
+  assert.deepEqual(pushSummary(batch, 10, readFilters(null)), {
+    type: "fleet",
+    time: 10,
+    alarm: 3,
+    recovered: 2,
+  });
+  assert.deepEqual(
+    pushSummary(batch, 10, readFilters(JSON.stringify(allPush))),
+    pushSummary(batch, 10)
+  );
+});
+test("함정과 유형이 동시에 일치하는 신규 변화만 기기별로 집계한다", () => {
+  const first = {
+    ships: ["가함"],
+    labels: ["장애 발생", "장애 복구"],
+    titles: ["무선 장애"],
+  };
+  assert.deepEqual(pushSummary(batch, 10, first), {
+    type: "fleet",
+    time: 10,
+    alarm: 0,
+    recovered: 1,
+  });
+  assert.equal(
+    pushSummary(batch, 10, { ...first, ships: ["나함"] }),
+    undefined
+  );
+  assert.equal(
+    pushSummary(batch, 10, { ...first, labels: ["장애 발생"] }),
+    undefined
+  );
+  assert.equal(pushSummary(batch, 10, { ...first, ships: ["가"] }), undefined);
+  assert.deepEqual(
+    pushSummary(batch, 10, { ...first, titles: null, ships: ["가함", "나함"] }),
+    { type: "fleet", time: 10, alarm: 2, recovered: 1 }
+  );
+});
+test("세부 장애명은 연결 변화에 적용하지 않으며 복구 유형도 구분한다", () => {
+  const filters = {
+    ships: ["나함"],
+    labels: ["연결 끊김", "장애 복구"],
+    titles: ["다른 장애"],
+  };
+  assert.deepEqual(pushSummary(batch, 10, filters), {
+    type: "fleet",
+    time: 10,
+    alarm: 1,
+    recovered: 0,
+  });
+  assert.equal(
+    pushSummary(batch, 10, { ...filters, labels: ["연결 복구"] }),
+    undefined
+  );
+});
+test("빈 선택, 중복, 알 수 없는 유형, 과도한 길이는 전체 수신으로 처리하지 않는다", () => {
+  for (const invalid of [
+    { ships: [] },
+    { labels: ["모두"] },
+    { labels: [] },
+    { titles: [" "] },
+    { ships: ["가함", " 가함 "] },
+    { titles: ["x".repeat(81)] },
+    { ships: ["x".repeat(41)] },
+    { unexpected: true },
+  ]) {
+    assert.equal(
+      pushFilters.safeParse({ ...allPush, ...invalid }).success,
+      false
+    );
+  }
+  assert.throws(() => readFilters("{"));
+});
+test("다수의 함정이 동시에 끊겨도 50건 내역 제한으로 푸시가 누락되지 않는다", () => {
+  const fleet = (measuredAt, ms) => ({
+    measuredAt,
+    vessels: Array.from({ length: 80 }, (_, i) => ({
+      name: "함정" + i,
+      rttMs: [ms],
+      incidents: [],
+    })),
+  });
+  const before = fleet("2026-01-01T00:00:00Z", 20);
+  const after = fleet("2026-01-01T00:00:10Z", null);
+  const time = Date.parse(after.measuredAt);
+  const { snapshot, incoming } = prepareMeasurement(before, {
+    mode: "telemetry",
+    serverTime: time,
+    fleet: after,
+  });
+  assert.equal(snapshot.alertEvents.length, 50);
+  assert.equal(incoming.length, 80);
+  assert.equal(
+    pushSummary(incoming, time, { ...allPush, ships: ["함정79"] }).alarm,
+    1
+  );
 });

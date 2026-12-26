@@ -3,6 +3,7 @@ import {
   type VapidKeys,
   type PushSubscription,
 } from "@block65/webcrypto-web-push";
+import type { PushFilters } from "./push-filters";
 import type { AlertEvent } from "./fleet-alerts";
 
 // These URLs come from public clients. Never follow a redirect or allow an
@@ -35,16 +36,29 @@ export function providerEndpoint(value: string) {
   }
 }
 
-export function pushSummary(events: AlertEvent[], time: number) {
-  const fresh = events.filter((event) => event.observedAt === time);
-  if (!fresh.length) return;
-  const recovered = fresh.filter((event) =>
-    event.label.endsWith("복구")
-  ).length;
+export function pushSummary(
+  events: AlertEvent[],
+  time: number,
+  filters?: PushFilters
+) {
+  const ships = filters?.ships && new Set(filters.ships);
+  const titles = filters?.titles && new Set(filters.titles);
+  let alarm = 0,
+    recovered = 0;
+  for (const event of events) {
+    if (event.observedAt !== time || (ships && !ships.has(event.ship)))
+      continue;
+    if (filters?.labels && !filters.labels.includes(event.label)) continue;
+    if (titles && event.label.startsWith("장애") && !titles.has(event.detail))
+      continue;
+    if (event.label.endsWith("복구")) recovered++;
+    else alarm++;
+  }
+  if (!alarm && !recovered) return;
   return {
     type: "fleet" as const,
     time,
-    alarm: fresh.length - recovered,
+    alarm,
     recovered,
   };
 }

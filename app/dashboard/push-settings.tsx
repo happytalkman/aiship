@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
-import { BellRing } from "lucide-react";
+import { BellRing, SlidersHorizontal } from "lucide-react";
+import { allPush, type PushFilters } from "@/lib/push-filters";
+import type { Report } from "@/lib/fleet";
+import type { FleetAlert } from "@/lib/fleet-alerts";
+import { PushFilterEditor } from "./push-filter-editor";
 
 const api = "/api/alerts/push";
 type State = "checking" | "unsupported" | "blocked" | "off" | "on" | "error";
 type Result = {
+  filters?: PushFilters;
+  revision?: number;
   publicKey?: string;
   enabled?: boolean;
   test?: "pending" | "failed" | "sent";
@@ -11,13 +17,17 @@ type Result = {
 };
 async function request(
   action?: string,
-  subscription?: PushSubscription
+  subscription?: PushSubscription,
+  filters?: PushFilters,
+  revision?: number
 ): Promise<Result> {
   const response = await fetch(api, {
     cache: "no-store",
     method: action ? "POST" : "GET",
     headers: { "Content-Type": "application/json", "X-Portal": "push" },
-    body: action ? JSON.stringify({ action, subscription }) : undefined,
+    body: action
+      ? JSON.stringify({ action, subscription, filters, revision })
+      : undefined,
     signal: AbortSignal.timeout(8000),
   });
   const result = (await response.json()) as Result;
@@ -39,7 +49,20 @@ async function existing() {
   return worker?.pushManager.getSubscription();
 }
 
-export function PushSettings({ demo }: { demo: boolean }) {
+export function PushSettings({
+  report,
+  items,
+}: {
+  report: Report;
+  items: FleetAlert[];
+}) {
+  const [editing, setEditing] = useState(false);
+  const [filters, setFilters] = useState<PushFilters>(allPush);
+  const [revision, setRevision] = useState<number>();
+  function restore(result: Result) {
+    setFilters(result.filters ?? allPush);
+    setRevision(result.revision);
+  }
   const [state, setState] = useState<State>("checking");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -55,6 +78,7 @@ export function PushSettings({ demo }: { demo: boolean }) {
       const subscription = await existing();
       const status = subscription && (await request("status", subscription));
       if (!active) return;
+      restore(status || {});
       setState(status?.enabled ? "on" : "off");
       setPending(status?.test === "pending");
       if (status?.test === "failed")
@@ -76,7 +100,10 @@ export function PushSettings({ demo }: { demo: boolean }) {
     const timer = setInterval(() => check((n) => n + 1), 4000);
     return () => clearInterval(timer);
   }, [pending]);
-  async function change(action: "enable" | "disable" | "test") {
+  async function change(
+    action: "enable" | "disable" | "test" | "configure",
+    selection?: PushFilters
+  ) {
     setBusy(true);
     setMessage("");
     try {
@@ -85,6 +112,7 @@ export function PushSettings({ demo }: { demo: boolean }) {
         const permission = await Notification.requestPermission();
         if (permission !== "granted") {
           setState(permission === "denied" ? "blocked" : "off");
+          setEditing(false);
           setMessage("알림을 받으려면 이 사이트의 알림 권한을 허용하세요.");
           return;
         }
@@ -113,17 +141,28 @@ export function PushSettings({ demo }: { demo: boolean }) {
           userVisibleOnly: true,
           applicationServerKey: bytes,
         });
-        await request("enable", sub);
+        restore(await request("enable", sub, selection ?? allPush));
+        setEditing(false);
         setState("on");
         setMessage("이 기기의 푸시 알림을 켰습니다.");
       } else {
         const sub = await existing();
         if (!sub) {
           setState("off");
+          setEditing(false);
+          restore({});
+          setMessage("푸시를 다시 켜 주세요.");
+          return;
+        }
+        if (action === "configure") {
+          restore(await request(action, sub, selection, revision));
+          setMessage("이 기기의 수신 조건을 저장했습니다.");
+          setEditing(false);
           return;
         }
         await request(action, sub);
         if (action === "disable") {
+          restore({});
           setPending(false);
           setState("off");
           await sub.unsubscribe();
@@ -192,7 +231,49 @@ export function PushSettings({ demo }: { demo: boolean }) {
           )
         )}
       </div>
-      {demo && <p>시뮬레이션 중에는 테스트만 발송합니다.</p>}
+      {(state === "on" || state === "off") && (
+        <div className="push-summary">
+          <span>
+            {filters.ships
+              ? filters.ships.length === 1
+                ? filters.ships[0]
+                : filters.ships.length + "척"
+              : "전체 함정"}{" "}
+            · {filters.labels ? filters.labels.join(" · ") : "모든 유형"}
+            {filters.titles && " · 장애명 " + filters.titles.length + "개"}
+          </span>
+          <button
+            className="filter"
+            aria-haspopup="dialog"
+            disabled={busy || pending}
+            onClick={() => {
+              setMessage("");
+              setEditing(true);
+            }}
+          >
+            <SlidersHorizontal />
+            수신 조건
+          </button>
+        </div>
+      )}
+      {editing && (
+        <PushFilterEditor
+          initial={filters}
+          report={report}
+          items={items}
+          busy={busy}
+          enabled={state === "on"}
+          error={message}
+          close={() => {
+            setEditing(false);
+            setMessage("");
+          }}
+          save={(selection) =>
+            void change(state === "on" ? "configure" : "enable", selection)
+          }
+        />
+      )}
+      {report.mode === "demo" && <p>시뮬레이션 중에는 테스트만 발송합니다.</p>}
       {state === "blocked" && (
         <p>브라우저의 사이트 설정에서 알림을 허용한 뒤 다시 확인하세요.</p>
       )}

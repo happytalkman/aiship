@@ -283,3 +283,115 @@ dialog.fleet-alerts {
 .fleet-push p:not(:empty) {
   margin-top: 6px;
 }
+.fleet-push .push-summary {
+  margin-top: 8px;
+  justify-content: space-between;
+}
+.push-summary span {
+  flex: 1 1 140px;
+  overflow-wrap: anywhere;
+}
+dialog.push-editor {
+  width: min(560px, 94vw);
+  border: 1px solid #35506b;
+  color: var(--fg);
+  background: var(--deck);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.push-editor header,
+.push-editor .push-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px clamp(14px, 4vw, 22px);
+}
+.push-editor header {
+  border-bottom: 1px solid var(--edge);
+}
+.push-editor h3 {
+  font-size: 20px;
+}
+.push-editor header button {
+  width: 32px;
+  height: 32px;
+}
+.push-editor header svg {
+  width: 20px;
+  height: 20px;
+}
+.push-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px clamp(14px, 4vw, 22px) 20px;
+  scrollbar-width: thin;
+}
+.push-scroll p {
+  color: #bcd6ed;
+}
+.push-editor fieldset {
+  margin: 18px 0 0;
+  border: 0;
+  min-width: 0;
+  padding: 0;
+}
+.push-editor legend {
+  font-size: 16px;
+  font-weight: 650;
+  padding: 0;
+  margin-bottom: 8px;
+}
+.push-editor small {
+  font-size: 14px;
+  color: #8bdfff;
+  margin-left: 6px;
+}
+.push-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.push-options button {
+  padding: 7px 11px;
+  min-height: 38px;
+  border: 1px solid #35506b;
+  border-radius: 9px;
+  background: #102740;
+  color: #cae1f6;
+  text-align: left;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  gap: 5px;
+}
+.push-options button[aria-pressed="true"] {
+  border-color: #4fcfff;
+  background: #153e5d;
+  color: #abebff;
+}
+.push-scroll input {
+  width: 100%;
+  border: 1px solid #537490;
+  background: #071a2e;
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 16px;
+  margin-bottom: 10px;
+}
+.push-editor .push-actions {
+  border-top: 1px solid var(--edge);
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.push-editor .push-actions button:last-child {
+  color: #071a2e;
+  background: #8bdfff;
+  font-weight: 700;
+}
+.push-editor .push-caution,
+.push-editor [role="alert"] {
+  color: var(--amber);
+}
+.push-editor > [role="alert"] {
+  padding: 8px 16px;
+}

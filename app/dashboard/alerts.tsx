@@ -268,7 +268,7 @@ export function FleetAlerts({
             sync={sync}
           />
         )}
-        {isOpen && <PushSettings demo={report.mode === "demo"} />}
+        {isOpen && <PushSettings report={report} items={items} />}
         <div className="alert-controls">
           <div className="tabs">
             <button aria-pressed={!onlyUnread} onClick={() => filter(false)}>

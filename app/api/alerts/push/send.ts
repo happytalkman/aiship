@@ -1,5 +1,7 @@
 import { env } from "cloudflare:workers";
-import { deliver, type Notice } from "@/lib/fleet-push";
+import { readFilters } from "@/lib/push-filters";
+import type { AlertEvent } from "@/lib/fleet-alerts";
+import { deliver, pushSummary, type Notice } from "@/lib/fleet-push";
 
 export function pushKeys() {
   const { PUSH_PUBLIC_KEY: publicKey, PUSH_PRIVATE_KEY: privateKey } =
@@ -41,19 +43,26 @@ export async function sendTest(hash: string, at: number) {
     .run();
 }
 
-export async function broadcast(notice: Notice, cutoff: number) {
+export async function broadcast(
+  events: AlertEvent[],
+  time: number,
+  cutoff: number
+) {
   if (!pushKeys()) return;
   let cursor = 0;
   let failed = 0;
   for (;;) {
     const { results } = await env.DB.prepare(
-      "SELECT id,subscription,updated FROM fleet_push WHERE id>? AND updated<=? ORDER BY id LIMIT 40"
+      "SELECT id,subscription,updated,filters FROM fleet_push WHERE id>? AND updated<=? ORDER BY id LIMIT 40"
     )
       .bind(cursor, cutoff)
-      .all<Device>();
+      .all<Device & { filters: string | null }>();
     for (let i = 0; i < results.length; i += 5) {
       const batch = await Promise.allSettled(
-        results.slice(i, i + 5).map((row) => send(row, notice))
+        results.slice(i, i + 5).map(async (row) => {
+          const notice = pushSummary(events, time, readFilters(row.filters));
+          if (notice) return send(row, notice);
+        })
       );
       failed += batch.filter(
         (r) => r.status === "rejected" || r.value === "failed"

@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { env, waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 import { digest, sameSite } from "../../access";
+import { pushFilters, readFilters, allPush } from "@/lib/push-filters";
 import { providerEndpoint } from "@/lib/fleet-push";
 import { pushKeys, sendTest } from "./send";
 
@@ -22,7 +23,9 @@ export function GET() {
 }
 
 const input = z.object({
-  action: z.enum(["enable", "disable", "status", "test"]),
+  action: z.enum(["enable", "configure", "disable", "status", "test"]),
+  filters: pushFilters.optional(),
+  revision: z.number().int().positive().optional(),
   subscription: z.object({
     endpoint: z.string().max(2048).refine(providerEndpoint),
     expirationTime: z.number().nullable().default(null),
@@ -49,12 +52,12 @@ export async function POST(request: Request) {
     return fail("포털에서 다시 시도해 주세요.", 403);
   if (
     !request.headers.get("content-type")?.startsWith("application/json") ||
-    Number(request.headers.get("content-length") || Infinity) > 4096
+    Number(request.headers.get("content-length") || Infinity) > 96 * 1024
   )
     return fail("요청 형식을 확인해 주세요.", 400);
   const parsed = input.safeParse(await request.json().catch(() => null));
   if (!parsed.success)
-    return fail("이 브라우저의 푸시 구독을 지원하지 않습니다.", 400);
+    return fail("푸시 구독과 수신 조건을 확인해 주세요.", 400);
   const { action, subscription } = parsed.data;
   const hash = digest(subscription.endpoint);
   const json = JSON.stringify(subscription);
@@ -70,18 +73,37 @@ export async function POST(request: Request) {
   }
   if (action === "status") {
     const row = await env.DB.prepare(
-      "SELECT test_status,test_at FROM fleet_push WHERE endpoint_hash=? AND subscription=?"
+      "SELECT test_status,test_at,filters,updated FROM fleet_push WHERE endpoint_hash=? AND subscription=?"
     )
       .bind(hash, json)
-      .first<{ test_status: string; test_at: number }>();
+      .first<{
+        test_status: string;
+        test_at: number;
+        filters: string | null;
+        updated: number;
+      }>();
     return reply({
       enabled: !!row,
+      filters: row ? readFilters(row.filters) : undefined,
+      revision: row?.updated,
       test: row && now - row.test_at < 60000 ? row.test_status : null,
     });
   }
   if (!pushKeys()) return fail("푸시 서버 설정을 확인해 주세요.", 503);
   if (!(await reserve(request, now)))
     return fail("요청이 많습니다. 잠시 후 다시 시도해 주세요.", 429);
+  const { filters, revision } = parsed.data;
+  if (action === "configure") {
+    if (!filters || !revision) return fail("수신 조건을 확인해 주세요.", 400);
+    const row = await env.DB.prepare(
+      "UPDATE fleet_push SET filters=?,updated=MAX(updated+1,?) WHERE endpoint_hash=? AND subscription=? AND updated=? RETURNING updated"
+    )
+      .bind(JSON.stringify(filters), now, hash, json, revision)
+      .first<{ updated: number }>();
+    return row
+      ? reply({ enabled: true, filters, revision: row.updated })
+      : fail("구독 설정이 변경됐습니다. 알림 창을 다시 열어 주세요.", 409);
+  }
   if (action === "enable") {
     try {
       const key = Buffer.from(subscription.keys.p256dh, "base64url");
@@ -97,17 +119,21 @@ export async function POST(request: Request) {
       return fail("구독 키가 올바르지 않습니다.", 400);
     }
     await env.DB.prepare(
-      "INSERT OR IGNORE INTO fleet_push(endpoint_hash,subscription,updated) VALUES (?,?,?)"
+      "INSERT OR IGNORE INTO fleet_push(endpoint_hash,subscription,updated,filters) VALUES (?,?,?,?)"
     )
-      .bind(hash, json, now)
+      .bind(hash, json, now, JSON.stringify(filters ?? allPush))
       .run();
     const match = await env.DB.prepare(
-      "SELECT 1 FROM fleet_push WHERE endpoint_hash=? AND subscription=?"
+      "SELECT updated,filters FROM fleet_push WHERE endpoint_hash=? AND subscription=?"
     )
       .bind(hash, json)
-      .first();
+      .first<{ updated: number; filters: string | null }>();
     return match
-      ? reply({ enabled: true })
+      ? reply({
+          enabled: true,
+          revision: match.updated,
+          filters: readFilters(match.filters),
+        })
       : fail("구독이 변경되었습니다. 다시 연결해 주세요.", 409);
   }
   const result = await env.DB.prepare(

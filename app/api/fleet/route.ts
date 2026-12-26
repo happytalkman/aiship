@@ -1,5 +1,4 @@
 import { adminOnly } from "../access";
-import { pushSummary } from "@/lib/fleet-push";
 import { broadcast } from "../alerts/push/send";
 import { env, waitUntil } from "cloudflare:workers";
 import {
@@ -8,7 +7,7 @@ import {
   fleetSchema,
   type Report,
 } from "@/lib/fleet";
-import { recordMeasurement, type FleetSnapshot } from "@/lib/fleet-alerts";
+import { prepareMeasurement, type FleetSnapshot } from "@/lib/fleet-alerts";
 import { simulation } from "./demo";
 
 export const dynamic = "force-dynamic";
@@ -56,21 +55,23 @@ export const PUT = adminOnly(async (request: Request) => {
   if (previous && Number(previous.customMetadata?.time) >= time)
     return new Response(null, { status: 409 });
   // Keep the journal and measurement in the same conditional R2 write.
-  const snapshot = recordMeasurement(await previous?.json<FleetSnapshot>(), {
-    mode: "telemetry",
-    fleet: result.data,
-    serverTime: Date.now(),
-  });
+  const { snapshot, incoming } = prepareMeasurement(
+    await previous?.json<FleetSnapshot>(),
+    {
+      mode: "telemetry",
+      fleet: result.data,
+      serverTime: Date.now(),
+    }
+  );
   const saved = await env.BUCKET.put(key, JSON.stringify(snapshot), {
     customMetadata: { time: String(time) },
     onlyIf: previous
       ? { etagMatches: previous.etag }
       : { etagDoesNotMatch: "*" },
   });
-  const notice = pushSummary(snapshot.alertEvents ?? [], time);
-  if (saved && notice)
+  if (saved && incoming.length)
     waitUntil(
-      broadcast(notice, Date.now()).catch(() =>
+      broadcast(incoming, time, Date.now()).catch(() =>
         console.warn("Fleet push dispatch failed")
       )
     );

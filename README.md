@@ -27,6 +27,7 @@ Node.js 22.13 이상에서 `npm run install:ci` 후 `npm run dev`로 개발 서�
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_admin.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_fleet_alerts.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0002_fleet_push.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0003_fleet_push_filters.sql
 ```
 
 ## 함정 통합 관제
@@ -45,6 +46,9 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 ### 기기별 실시간 푸시 알림
 
 - 수신할 각 브라우저에서 **관제 알림 → 푸시 켜기**를 누르고 알림을 허용하세요. **수신 테스트**를 누르면 약 10초 뒤 이 기기에만 테스트를 보냅니다. 관제 탭을 닫고 알림 센터에서 확인할 수 있습니다. 테스트는 30초 간격으로 요청할 수 있습니다.
+- **관제 알림 → 수신 조건**에서 여러 함정과 장애 유형(장애 발생, 장애 복구, 연결 끊김, 연결 복구)을 선택하세요. 푸시를 처음 쓰면 **선택하고 푸시 켜기**를, 구독 중이면 **조건 저장**을 누릅니다. **전체로 초기화** 후 저장하면 앞으로 추가될 함정과 장애명도 받습니다. 기존 구독은 전체 수신으로 유지됩니다.
+- 같은 항목 안에서는 하나라도 일치하면 되고, 함정과 유형은 모두 일치해야 합니다. **세부 장애명**은 장애 발생·복구에만 적용합니다. 연결 끊김·복구는 선택한 함정과 유형만 확인합니다. 함정과 장애명은 정확한 이름으로 비교하므로 시뮬레이션에서 실측으로 전환하거나 명칭이 바뀌면 조건을 다시 확인하세요.
+- 서버는 구독별 수신 조건을 저장하고 일치하는 건만 집계해 보냅니다. 기기를 연결하더라도 푸시 조건은 브라우저별로 다르게 설정할 수 있습니다. 관제 내역과 미확인 건수는 그대로 유지되며 수신 테스트는 선택 조건에 관계없이 발송됩니다. 푸시를 끄면 이 브라우저의 구독과 조건이 함께 삭제됩니다.
 - 실측값을 저장한 직후 새 장애·연결 끊김과 복구 건수를 한 알림으로 묶어 보냅니다. 잠금 화면에 함정명과 장애 상세는 표시하지 않습니다. 알림을 누르면 관제 알림 창이 열립니다. 시뮬레이션 중에는 테스트만 발송합니다.
 - 푸시 구독은 브라우저별로 관리하며 계정 로그아웃이나 기기 연결 해제 후에도 유지됩니다. 공용 기기에서는 **푸시 끄기**로 구독을 해제하세요. 서버는 D1에 구독 주소와 암호화용 구독 정보를 저장하고 해지하거나 푸시 서비스가 만료로 응답하면 삭제합니다.
 - HTTPS와 웹 푸시를 지원하는 환경이 필요합니다. iPhone·iPad에서는 iOS·iPadOS 16.4 이상에서 Safari의 **홈 화면에 추가**로 설치한 앱을 여세요. 브라우저 강제 종료, 절전, 알림 차단, 네트워크 상태에 따라 알림이 늦거나 수신되지 않을 수 있습니다. 전송 대기는 실측 5분, 테스트 1분입니다.
