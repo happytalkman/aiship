@@ -70,7 +70,8 @@ export async function deliver(
   subscription: PushSubscription,
   keys: VapidKeys,
   notice: Notice,
-  request: typeof fetch = fetch
+  request: typeof fetch = fetch,
+  deadline?: number
 ) {
   if (!providerEndpoint(subscription.endpoint)) return "expired";
   let phase = "encrypt";
@@ -83,6 +84,11 @@ export async function deliver(
       subscription,
       keys
     );
+    if (deadline !== undefined) {
+      const left = deadline - Date.now();
+      if (left <= 0) return "skipped";
+      payload.headers.ttl = String(Math.min(300, Math.floor(left / 1000)));
+    }
     phase = "dispatch";
     const response = await request(subscription.endpoint, {
       ...payload,

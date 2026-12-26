@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, X } from "lucide-react";
+import { PushHoursEditor } from "./push-hours-editor";
 import type { Report } from "@/lib/fleet";
 import type { FleetAlert } from "@/lib/fleet-alerts";
 import {
@@ -147,6 +148,10 @@ export function PushFilterEditor({
           선택한 함정에서 선택한 유형의 변화가 생기면 이 기기로 알립니다. 각
           항목은 여러 개 선택할 수 있습니다.
         </p>
+        <PushHoursEditor
+          hours={draft.hours}
+          change={(hours) => edit({ ...draft, hours })}
+        />
         <Choices
           heading="함정"
           all="전체 함정"

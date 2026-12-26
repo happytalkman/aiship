@@ -4,7 +4,14 @@ import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { providerEndpoint, pushSummary, deliver } from "../lib/fleet-push.ts";
-import { allPush, readFilters, pushFilters } from "../lib/push-filters.ts";
+import {
+  allPush,
+  readFilters,
+  pushFilters,
+  pushDeadline,
+  describeWindow,
+  daily,
+} from "../lib/push-filters.ts";
 import { prepareMeasurement } from "../lib/fleet-alerts.ts";
 
 test("같은 측정의 변화만 집계하며 잠금 화면에 함정명과 상세를 보내지 않는다", () => {
@@ -255,4 +262,103 @@ test("다수의 함정이 동시에 끊겨도 50건 내역 제한으로 푸시�
     pushSummary(incoming, time, { ...allPush, ships: ["함정79"] }).alarm,
     1
   );
+});
+
+const kst = (value) => Date.parse("2026-01-" + value + "+09:00");
+const hours = (days, start, end) => [{ days, range: { start, end } }];
+const allowed = (windows, value) => pushDeadline(windows, kst(value)) !== null;
+
+test("기존 구독은 모든 시간에 받고 함정·장애 조건과 시간대를 함께 저장한다", () => {
+  const legacy = { ...allPush, ships: ["한바다함"], labels: ["연결 끊김"] };
+  const saved = readFilters(JSON.stringify(legacy));
+  assert.deepEqual(saved, legacy);
+  assert.equal(pushDeadline(saved.hours, 0), 300000);
+  const next = { ...legacy, hours: hours([1, 3], "09:00", "17:00") };
+  assert.deepEqual(readFilters(JSON.stringify(next)), next);
+  assert.equal(describeWindow(next.hours[0]), "월·수 09:00–17:00");
+});
+
+test("한국 시간의 시작 분은 포함하고 종료 분은 제외한다", () => {
+  const windows = hours([1, 2, 3, 4, 5], "09:00", "18:00");
+  assert.equal(allowed(windows, "05T08:59:59.999"), false);
+  assert.equal(allowed(windows, "05T09:00"), true);
+  assert.equal(allowed(windows, "09T17:59:59"), true);
+  assert.equal(allowed(windows, "09T18:00"), false);
+  assert.equal(allowed(windows, "10T10:30"), false);
+  assert.equal(describeWindow(windows[0]), "평일 09:00–18:00");
+});
+test("자정을 넘기는 야간 당직은 시작 요일 기준이며 일요일부터 월요일도 처리한다", () => {
+  const windows = hours([7], "22:00", "06:00");
+  assert.equal(allowed(windows, "04T02:00"), false);
+  assert.equal(allowed(windows, "04T22:00"), true);
+  assert.equal(allowed(windows, "05T00:00"), true);
+  assert.equal(allowed(windows, "05T05:59"), true);
+  assert.equal(allowed(windows, "05T06:00"), false);
+  assert.equal(allowed(windows, "05T22:00"), false);
+  assert.equal(describeWindow(windows[0]), "일 22:00–다음 날 06:00");
+  assert.equal(allowed(hours([1], "16:00", "00:00"), "06T00:00"), false);
+});
+test("복수 시간대와 주말 종일, 겹침, 인접 구간은 하나의 발송 허용 구간으로 계산한다", () => {
+  const windows = [
+    ...hours([1], "08:00", "11:59"),
+    ...hours([1], "11:58", "12:00"),
+    ...hours([1], "12:00", "12:01"),
+    ...hours([1], "14:00", "15:00"),
+    { days: [6, 7], range: null },
+  ];
+  assert.equal(pushDeadline(windows, kst("05T11:57:15")), kst("05T12:01"));
+  assert.equal(allowed(windows, "05T12:15"), false);
+  assert.equal(allowed(windows, "05T14:00"), true);
+  assert.equal(allowed(windows, "04T00:00"), true);
+  assert.equal(allowed(windows, "05T00:00"), false);
+  assert.equal(pushDeadline(windows, kst("04T23:59:59.750")), kst("05T00:00"));
+  assert.equal(describeWindow(windows.at(-1)), "주말 하루 종일");
+});
+test("시간 형식 오류·빈 선택·중복 요일·같은 시작과 종료를 거절한다", () => {
+  for (const invalid of [
+    null,
+    [],
+    hours([], "10:00", "15:00"),
+    hours([1, 1], "10:00", "11:00"),
+    hours([0], "08:00", "09:00"),
+    hours([8], "08:00", "09:00"),
+    hours(daily, "09:00", "09:00"),
+    hours(daily, "25:00", "01:00"),
+    hours(daily, "19:60", "21:00"),
+    hours(daily, "9:00", "11:00"),
+    Array(15).fill({ days: [1], range: null }),
+  ]) {
+    assert.equal(
+      pushFilters.safeParse({ ...allPush, hours: invalid }).success,
+      false
+    );
+  }
+});
+test("발송 대기를 종료 시각까지 제한하고 종료 후에는 요청하지 않는다", async () => {
+  const subscription = {
+    endpoint: "https://fcm.googleapis.com/fcm/send/abc",
+    expirationTime: null,
+    keys: {
+      auth: randomBytes(16).toString("base64url"),
+      p256dh: keys().publicKey,
+    },
+  };
+  const notice = { type: "fleet", time: 100, alarm: 1, recovered: 0 };
+  let calls = 0,
+    ttl;
+  const send = async (_, options) => {
+    calls++;
+    ttl = Number(options.headers.ttl);
+    return new Response(null, { status: 201 });
+  };
+  assert.equal(
+    await deliver(subscription, keys(), notice, send, Date.now() + 45000),
+    "sent"
+  );
+  assert.ok(ttl > 0 && ttl <= 45);
+  assert.equal(
+    await deliver(subscription, keys(), notice, send, Date.now() - 1000),
+    "skipped"
+  );
+  assert.equal(calls, 1);
 });

@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { readFilters } from "@/lib/push-filters";
+import { pushDeadline, readFilters } from "@/lib/push-filters";
 import type { AlertEvent } from "@/lib/fleet-alerts";
 import { deliver, pushSummary, type Notice } from "@/lib/fleet-push";
 
@@ -15,10 +15,16 @@ export function pushKeys() {
 }
 type Device = { id: number; subscription: string; updated: number };
 
-async function send(row: Device, notice: Notice) {
+async function send(row: Device, notice: Notice, deadline?: number) {
   const keys = pushKeys();
   if (!keys) return "failed";
-  const status = await deliver(JSON.parse(row.subscription), keys, notice);
+  const status = await deliver(
+    JSON.parse(row.subscription),
+    keys,
+    notice,
+    fetch,
+    deadline
+  );
   if (status === "expired") {
     await env.DB.prepare("DELETE FROM fleet_push WHERE id=? AND updated=?")
       .bind(row.id, row.updated)
@@ -60,8 +66,13 @@ export async function broadcast(
     for (let i = 0; i < results.length; i += 5) {
       const batch = await Promise.allSettled(
         results.slice(i, i + 5).map(async (row) => {
-          const notice = pushSummary(events, time, readFilters(row.filters));
-          if (notice) return send(row, notice);
+          const filters = readFilters(row.filters);
+          // Use the server's dispatch time for every device in this batch.
+          // Delayed telemetry can have a much older measurement timestamp.
+          const deadline = pushDeadline(filters.hours, cutoff);
+          if (deadline === null) return;
+          const notice = pushSummary(events, time, filters);
+          if (notice) return send(row, notice, deadline);
         })
       );
       failed += batch.filter(

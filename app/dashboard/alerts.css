@@ -395,3 +395,112 @@ dialog.push-editor {
 .push-editor > [role="alert"] {
   padding: 8px 16px;
 }
+.fleet-push .push-hours-summary {
+  display: block;
+  color: #8bdfff;
+  margin-top: 3px;
+}
+.push-window {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #35506b;
+  border-radius: 12px;
+  background: #0d2239;
+  scroll-margin-block: 10px;
+}
+.window-head,
+.window-presets,
+.window-days,
+.window-clock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.window-head,
+.window-presets {
+  flex-wrap: wrap;
+}
+.window-head {
+  justify-content: space-between;
+}
+.window-head button,
+.window-presets button {
+  min-height: 32px;
+  color: #bcd6ed;
+}
+.window-presets {
+  margin: 6px 0 8px;
+}
+.window-presets button {
+  padding: 0 9px;
+  border-radius: 7px;
+}
+.window-presets button:last-child {
+  margin-left: auto;
+  padding-inline: 4px;
+}
+.window-presets button[aria-pressed="true"] {
+  color: #a7eaff;
+  background: #1d405e;
+}
+.window-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.window-days button {
+  min-height: 38px;
+  border: 1px solid #43617b;
+  color: #c7daed;
+  border-radius: 8px;
+}
+.window-days button[aria-pressed="true"] {
+  background: #89dfff;
+  border-color: #89dfff;
+  color: #06233a;
+  font-weight: 750;
+}
+.window-all {
+  min-height: 38px;
+  margin-top: 4px;
+  gap: 6px;
+}
+.window-all span {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1px solid #7193b0;
+}
+.window-all[aria-pressed="true"] span {
+  color: #06233a;
+  background: #89dfff;
+  border-color: #89dfff;
+}
+.window-clock label {
+  flex: 1;
+  min-width: 0;
+  color: #bcd6ed;
+}
+.window-clock strong {
+  color: #8bdfff;
+  margin-left: 6px;
+}
+.window-clock input {
+  display: block;
+  color-scheme: dark;
+  color: var(--fg);
+  margin: 4px 0 0;
+  min-width: 0;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 6px;
+}
+.window-add {
+  width: 100%;
+  margin: 10px 0 2px;
+}
+.push-window [role="alert"] {
+  color: var(--amber);
+}
