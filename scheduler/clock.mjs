@@ -7,9 +7,9 @@ export default {
       {
         method: "POST",
         headers: { Authorization: "Bearer " + env.FLEET_CLOCK_KEY },
-        redirect: "error",
+        redirect: "manual",
       }
     );
-    if (!response.ok) throw new Error("Fleet clock HTTP " + response.status);
+    if (response.status !== 204) throw new Error("Fleet clock HTTP " + response.status);
   },
 };

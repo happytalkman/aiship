@@ -168,3 +168,21 @@ test("예약 시각·구독 버전·동시 실행, 개별 및 연결 기기 확�
   assert.equal(db.prepare("SELECT count(*) AS n FROM fleet_repeat").get().n, 3);
   db.close();
 });
+
+test("예약 Worker는 정해진 주소에만 인증하고 리디렉션을 따라가지 않는다", async (t) => {
+  const worker = (await import("../scheduler/clock.mjs")).default;
+  let status = 204;
+  const call = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "https://aiship.codeface.co/api/alerts/push/tick");
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers.Authorization, "Bearer dummy");
+    assert.equal(init.redirect, "manual");
+    return new Response(null, { status });
+  });
+  const env = { FLEET_CLOCK_KEY: "dummy" };
+  await assert.rejects(worker.scheduled({}, {}), /missing/);
+  await worker.scheduled({}, env);
+  status = 302;
+  await assert.rejects(worker.scheduled({}, env), /302/);
+  assert.equal(call.mock.callCount(), 2);
+});
