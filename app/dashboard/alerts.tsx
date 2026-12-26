@@ -8,11 +8,12 @@ import {
   storedAlerts,
   type AlertLog,
   type AlertStorage,
-  markRead,
+  type AlertChange,
   updateAlerts,
   restoreAlerts,
   saveAlerts,
 } from "@/lib/fleet-alerts";
+import { AlertSync, useAlertSync } from "./alert-sync";
 import "./alerts.css";
 
 // Serialize changes across tabs when Web Locks are available. Browser
@@ -112,21 +113,52 @@ function useAlertHistory(report: Report) {
 
 export function FleetAlerts({
   report,
+  admin,
   choose,
 }: {
   report: Report;
+  admin: boolean;
   choose: (ship: string) => void;
 }) {
-  const { log, storage, commit } = useAlertHistory(report);
+  const { log: local, storage, commit } = useAlertHistory(report);
   const [clearing, setClearing] = useState<Set<string>>();
   const [isOpen, setOpen] = useState(false);
   const [onlyUnread, filter] = useState(false);
-  const [dismissed, dismiss] = useState(log.items[0]?.id ?? "");
+  const [dismissed, dismiss] = useState(local.items[0]?.id ?? "");
+  const sync = useAlertSync(report, admin, local, dismiss);
+  const { remote, busy } = sync;
+  const items = remote?.items ?? (remote || sync.error ? local.items : []);
+  const disabled = busy || !remote;
+  const scope =
+    remote?.kind === "admin"
+      ? "관리자 계정"
+      : remote?.kind === "linked"
+      ? "연결된 모든 기기"
+      : storage === "browser"
+      ? "이 브라우저"
+      : "이 탭";
+  useEffect(() => setClearing(undefined), [remote?.scope]);
+
+  async function apply(change: AlertChange) {
+    if (!remote) return false;
+    if (remote.kind) return sync.run(change);
+    const ids = new Set(change.ids);
+    commit((prev) => ({
+      ...prev,
+      items:
+        change.action === "clear"
+          ? prev.items.filter((item) => !ids.has(item.id))
+          : prev.items.map((item) =>
+              ids.has(item.id) ? { ...item, read: true } : item
+            ),
+    }));
+    return true;
+  }
   const dialog = useRef<HTMLDialogElement>(null);
-  const latest = log.items[0];
+  const latest = items[0];
   const latestId = latest?.id;
-  const unread = log.items.filter((item) => !item.read);
-  const shown = onlyUnread ? unread : log.items;
+  const unread = items.filter((item) => !item.read);
+  const shown = onlyUnread ? unread : items;
   useEffect(() => {
     if (!latestId || latestId === dismissed) return;
     const timer = setTimeout(() => dismiss(latestId), 9000);
@@ -188,6 +220,7 @@ export function FleetAlerts({
         ref={dialog}
         onClose={() => {
           setOpen(false);
+          sync.setCode("");
           dismiss(latestId);
         }}
       >
@@ -208,6 +241,12 @@ export function FleetAlerts({
           <br />
           장애와 네트워크 연결 변화를 최근 {alertLimit}건까지 표시합니다.
         </p>
+        {isOpen && (
+          <AlertSync
+            key={remote?.kind === "admin" ? "admin" : "guest"}
+            sync={sync}
+          />
+        )}
         <div className="alert-controls">
           <div className="tabs">
             <button aria-pressed={!onlyUnread} onClick={() => filter(false)}>
@@ -219,8 +258,10 @@ export function FleetAlerts({
           </div>
           <button
             className="filter"
-            disabled={!unread.length}
-            onClick={() => commit((prev) => markRead(prev))}
+            disabled={disabled || !unread.length}
+            onClick={() =>
+              void apply({ action: "read", ids: unread.map((item) => item.id) })
+            }
           >
             <CheckCheck />
             모두 확인
@@ -262,9 +303,13 @@ export function FleetAlerts({
                 <button
                   className="filter"
                   aria-label={present ? item.ship + " 함정 보기" : undefined}
-                  disabled={!present && item.read}
-                  onClick={() => {
-                    commit((prev) => markRead(prev, item.id));
+                  disabled={disabled || (!present && item.read)}
+                  onClick={async () => {
+                    if (
+                      !item.read &&
+                      !(await apply({ action: "read", ids: [item.id] }))
+                    )
+                      return;
                     if (present) {
                       dialog.current?.close();
                       choose(item.ship);
@@ -281,8 +326,8 @@ export function FleetAlerts({
           {clearing ? (
             <>
               <p>
-                {storage === "browser" ? "이 브라우저" : "이 탭"}의 알림{" "}
-                {clearing.size}건을 지울까요? 실제 장애 기록은 유지됩니다.
+                {scope}의 알림 {clearing.size}건을 지울까요? 실제 장애 기록은
+                유지됩니다.
               </p>
               <div>
                 <button
@@ -293,13 +338,10 @@ export function FleetAlerts({
                 </button>
                 <button
                   className="filter"
-                  onClick={() => {
-                    commit((prev) => ({
-                      ...prev,
-                      items: prev.items.filter(
-                        (item) => !clearing.has(item.id)
-                      ),
-                    }));
+                  disabled={disabled}
+                  onClick={async () => {
+                    if (!(await apply({ action: "clear", ids: [...clearing] })))
+                      return;
                     setClearing(undefined);
                     filter(false);
                   }}
@@ -310,7 +352,12 @@ export function FleetAlerts({
             </>
           ) : (
             <>
-              {storage === "browser" ? (
+              {remote?.kind ? (
+                <p>
+                  확인과 삭제는 {scope}에 반영됩니다. 자동 갱신 중에는 10초마다
+                  동기화합니다.
+                </p>
+              ) : storage === "browser" ? (
                 <p>
                   같은 브라우저 프로필로 다시 열면 알림과 확인 상태가
                   유지됩니다.
@@ -325,11 +372,12 @@ export function FleetAlerts({
                   있습니다.
                 </p>
               )}
-              {log.items.length > 0 && (
+              {items.length > 0 && (
                 <button
                   className="filter"
+                  disabled={disabled}
                   onClick={() =>
-                    setClearing(new Set(log.items.map((item) => item.id)))
+                    setClearing(new Set(items.map((item) => item.id)))
                   }
                 >
                   기록 지우기

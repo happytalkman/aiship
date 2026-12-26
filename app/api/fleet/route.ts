@@ -4,9 +4,9 @@ import {
   fleetLimit,
   futureTolerance,
   fleetSchema,
-  type Fleet,
   type Report,
 } from "@/lib/fleet";
+import { recordMeasurement, type FleetSnapshot } from "@/lib/fleet-alerts";
 import { simulation } from "./demo";
 
 export const dynamic = "force-dynamic";
@@ -14,8 +14,13 @@ const key = "telemetry/fleet.json";
 export async function GET() {
   const object = await env.BUCKET.get(key);
   const serverTime = Date.now();
-  const report: Report = object
-    ? { mode: "telemetry", fleet: await object.json<Fleet>(), serverTime }
+  const snapshot = await object?.json<FleetSnapshot>();
+  const report: Report = snapshot
+    ? {
+        mode: "telemetry",
+        fleet: { measuredAt: snapshot.measuredAt, vessels: snapshot.vessels },
+        serverTime,
+      }
     : { mode: "demo", fleet: simulation(serverTime), serverTime };
   return Response.json(report, {
     headers: { "Cache-Control": "private, no-store" },
@@ -37,7 +42,7 @@ export const PUT = adminOnly(async (request: Request) => {
     Date.parse(result.data.measuredAt) > Date.now() + futureTolerance
   )
     return new Response(null, { status: 400 });
-  const previous = await env.BUCKET.head(key);
+  const previous = await env.BUCKET.get(key);
   // A manual import is approved against the snapshot seen in the preview.
   const base = request.headers.get("x-fleet-base");
   if (
@@ -48,7 +53,13 @@ export const PUT = adminOnly(async (request: Request) => {
   const time = Date.parse(result.data.measuredAt);
   if (previous && Number(previous.customMetadata?.time) >= time)
     return new Response(null, { status: 409 });
-  const saved = await env.BUCKET.put(key, JSON.stringify(result.data), {
+  // Keep the journal and measurement in the same conditional R2 write.
+  const snapshot = recordMeasurement(await previous?.json<FleetSnapshot>(), {
+    mode: "telemetry",
+    fleet: result.data,
+    serverTime: Date.now(),
+  });
+  const saved = await env.BUCKET.put(key, JSON.stringify(snapshot), {
     customMetadata: { time: String(time) },
     onlyIf: previous
       ? { etagMatches: previous.etag }

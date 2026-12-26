@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   updateAlerts,
+  mergeHistory,
+  recordMeasurement,
   markRead,
   alertLimit,
   restoreAlerts,
@@ -273,4 +275,72 @@ test("두 저장소 접근이 차단되어도 메모리에서 관제 가능", (t
   assert.deepEqual(labels(updateAlerts(initial, report(10, [incident(2)]))), [
     "장애 발생",
   ]);
+});
+
+function synchronize(previous, snapshot, change) {
+  return mergeHistory(
+    previous,
+    "telemetry",
+    Date.parse(snapshot.measuredAt),
+    snapshot.alertEvents,
+    change
+  );
+}
+
+test("미접속 중 수신한 실측값의 장애와 연결 변화는 최근 50건까지 서버에 남는다", () => {
+  let snapshot = recordMeasurement(undefined, report(0));
+  assert.deepEqual(snapshot.alertEvents, []);
+  snapshot = recordMeasurement(snapshot, report(10, [incident(1)], null));
+  snapshot = recordMeasurement(snapshot, report(20, [incident(1, 19)]));
+  assert.deepEqual(labels(synchronize(undefined, snapshot)), [
+    "연결 복구",
+    "장애 복구",
+    "연결 끊김",
+    "장애 발생",
+  ]);
+  for (let n = 21; n <= 90; n++)
+    snapshot = recordMeasurement(snapshot, report(n, [], n % 2 ? null : 25));
+  assert.equal(snapshot.alertEvents.length, alertLimit);
+  assert.equal(snapshot.alertEvents.at(-1).time, Date.parse(at(41)));
+});
+
+test("같은 알림을 다시 받아도 확인과 삭제가 유지되고 늦게 보고된 복구를 놓치지 않는다", () => {
+  const active = recordMeasurement(
+    report(0).fleet,
+    report(10, [incident(1)], null)
+  );
+  const first = synchronize(undefined, active);
+  const [down, opened] = first.items;
+  const read = synchronize(first, active, { action: "read", ids: [down.id] });
+  const cleared = synchronize(read, active, {
+    action: "clear",
+    ids: [opened.id],
+  });
+  const late = recordMeasurement(active, report(20, [incident(1, 7)], null));
+  const next = synchronize(cleared, late);
+  assert.deepEqual(labels(next), ["연결 끊김", "장애 복구"]);
+  assert.deepEqual(
+    next.items.map((i) => i.read),
+    [true, false]
+  );
+  assert.deepEqual(synchronize(next, active), next);
+});
+
+test("다른 기기의 모두 확인·지우기 재시도는 이후 추가된 알림까지 바꾸지 않는다", () => {
+  const before = recordMeasurement(report(0).fleet, report(10, [incident(3)]));
+  const seen = synchronize(undefined, before);
+  const ids = seen.items.map((i) => i.id);
+  const current = recordMeasurement(before, report(20, [incident(3, 15)]));
+  const read = synchronize(seen, current, { action: "read", ids });
+  assert.deepEqual(
+    read.items.map((i) => i.read),
+    [false, true]
+  );
+  const cleared = synchronize(read, current, { action: "clear", ids });
+  assert.deepEqual(labels(cleared), ["장애 복구"]);
+  assert.deepEqual(
+    synchronize(cleared, current, { action: "read", ids }),
+    cleared
+  );
+  assert.deepEqual(mergeHistory(cleared, "demo", 0, []).items, []);
 });

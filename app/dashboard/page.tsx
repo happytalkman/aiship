@@ -493,8 +493,13 @@ export default function Dashboard() {
             </label>
           </div>
           <div className="data-tools">
-            {data && (
-              <FleetAlerts key={data.mode} report={data} choose={choose} />
+            {data && session && (
+              <FleetAlerts
+                key={data.mode + session.role}
+                admin={session.role === "admin"}
+                report={data}
+                choose={choose}
+              />
             )}
             {fleet && (
               <Handover

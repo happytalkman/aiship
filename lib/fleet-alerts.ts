@@ -11,10 +11,24 @@ const timestamp = z
   .min(Date.parse("0000-01-01T00:00:00Z"))
   .max(Date.parse("9999-12-31T23:59:59.999Z"));
 const shipName = z.string().min(1).max(40);
-const savedLog = z
-  .object({
-    mode: z.enum(["demo", "telemetry"]),
-    measuredAt: timestamp,
+export const alertHistory = z.object({
+  mode: z.enum(["demo", "telemetry"]),
+  measuredAt: timestamp,
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(1024),
+        ship: shipName,
+        label: z.enum(["장애 발생", "장애 복구", "연결 끊김", "연결 복구"]),
+        detail: z.string().min(1).max(80),
+        time: timestamp,
+        read: z.boolean(),
+      })
+    )
+    .max(alertLimit),
+});
+const savedLog = alertHistory
+  .extend({
     vessels: z
       .array(
         z.object({
@@ -25,18 +39,6 @@ const savedLog = z
       )
       .min(1)
       .max(100),
-    items: z
-      .array(
-        z.object({
-          id: z.string().min(1).max(1024),
-          ship: shipName,
-          label: z.enum(["장애 발생", "장애 복구", "연결 끊김", "연결 복구"]),
-          detail: z.string().min(1).max(80),
-          time: timestamp,
-          read: z.boolean(),
-        })
-      )
-      .max(alertLimit),
   })
   .refine(
     (log) =>
@@ -44,6 +46,7 @@ const savedLog = z
       log.items.every((item) => item.time <= log.measuredAt)
   );
 
+export type AlertHistory = z.infer<typeof alertHistory>;
 export type AlertLog = z.infer<typeof savedLog>;
 export type FleetAlert = AlertLog["items"][number];
 
@@ -196,5 +199,58 @@ export function markRead(log: AlertLog, id?: string): AlertLog {
     items: log.items.map((item) =>
       !item.read && (!id || id === item.id) ? { ...item, read: true } : item
     ),
+  };
+}
+
+// Record when a change was observed, since a late resolution may carry an
+// earlier incident timestamp than the last measurement a device has seen.
+export type AlertEvent = FleetAlert & { observedAt: number };
+export type FleetSnapshot = Report["fleet"] & { alertEvents?: AlertEvent[] };
+
+export function recordMeasurement(
+  previous: FleetSnapshot | undefined,
+  report: Report
+): FleetSnapshot {
+  if (!previous) return { ...report.fleet, alertEvents: [] };
+  const before = updateAlerts(undefined, { ...report, fleet: previous });
+  const next = updateAlerts(before, report);
+  const events = previous.alertEvents ?? [];
+  const known = new Set(events.map((item) => item.id));
+  const incoming = next.items
+    .filter((item) => !known.has(item.id))
+    .map((item) => ({ ...item, observedAt: next.measuredAt }));
+  return {
+    ...report.fleet,
+    alertEvents: [...incoming, ...events].slice(0, alertLimit),
+  };
+}
+
+export type AlertChange = { action: "read" | "clear"; ids: string[] };
+
+export function mergeHistory(
+  prior: AlertHistory | undefined,
+  mode: Report["mode"],
+  measuredAt: number,
+  events: AlertEvent[],
+  change?: AlertChange
+): AlertHistory {
+  const base = prior?.mode === mode ? prior : undefined;
+  const items = new Map(base?.items.map((item) => [item.id, item]));
+  for (const { observedAt, ...item } of events) {
+    if ((!base || observedAt > base.measuredAt) && !items.has(item.id))
+      items.set(item.id, item);
+  }
+  // Apply only the IDs the operator actually saw, even on a retried write.
+  for (const id of change?.ids ?? []) {
+    const item = items.get(id);
+    if (change?.action === "clear") items.delete(id);
+    else if (item) items.set(id, { ...item, read: true });
+  }
+  return {
+    mode,
+    measuredAt: Math.max(measuredAt, base?.measuredAt ?? measuredAt),
+    items: [...items.values()]
+      .sort((a, b) => b.time - a.time)
+      .slice(0, alertLimit),
   };
 }
