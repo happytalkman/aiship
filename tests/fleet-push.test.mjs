@@ -150,6 +150,15 @@ test("서비스 워커는 테스트와 실측을 구별하고 클릭하면 관�
       escalation: true,
       escalationLevel: 3,
     },
+    {
+      type: "fleet",
+      alarm: 1,
+      recovered: 0,
+      time: 14,
+      urgent: true,
+      reminder: true,
+      allLevels: true,
+    },
   ]) {
     handlers.push({ data: { json: () => payload }, waitUntil });
     await pending;
@@ -165,6 +174,10 @@ test("서비스 워커는 테스트와 실측을 구별하고 클릭하면 관�
   assert.match(notices[5].title, /^1단계 상위 관리자 전달/);
   assert.match(notices[6].title, /^3단계 상위 관리자 전달/);
   assert.equal(notices[6].body, notices[5].body);
+  assert.match(notices[7].title, /전체 관리자 반복/);
+  assert.equal(notices[7].renotify, true);
+  assert.notEqual(notices[7].tag, notices[4].tag);
+  assert.equal(notices[7].body, notices[5].body);
   assert.notEqual(notices[5].tag, notices[4].tag);
   assert.equal(notices[5].body, "장애·연결 끊김 1건");
   handlers.notificationclick({ notification: { close() {} }, waitUntil });

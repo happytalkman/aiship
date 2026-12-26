@@ -4,7 +4,9 @@ import {
   subscriptionSchema,
   syncRepeats,
 } from "./profile";
-import { adminEscalations } from "./push/escalations";
+import { savePolicy } from "@/lib/all-levels";
+import { repeatMinutes } from "@/lib/push-filters";
+import { adminEscalations, currentPolicy } from "./push/escalations";
 import { env } from "cloudflare:workers";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -35,6 +37,14 @@ const input = z
   .and(
     z.discriminatedUnion("action", [
       z.object({ action: z.literal("sync") }),
+      z.object({
+        action: z.literal("allLevels"),
+        minutes: z
+          .number()
+          .int()
+          .refine((n) => n === 0 || repeatMinutes.some((v) => v === n)),
+        revision: z.number().int().nonnegative().safe(),
+      }),
       z.object({ action: z.literal("issue") }),
       z.object({
         action: z.literal("join"),
@@ -104,6 +114,8 @@ export async function POST(request: Request) {
   let id = profile;
   const { action, mode } = body;
   const scope = id ? digest(id) : "local";
+  if (action === "allLevels" && !admin)
+    return fail("관리자만 전체 반복 설정을 변경할 수 있습니다.", 403);
   if (action !== "sync" && scope !== body.scope) return conflict();
   if (admin && ["issue", "join", "unlink"].includes(action))
     return fail("관리자는 같은 계정으로 로그인해 주세요.", 403);
@@ -152,6 +164,16 @@ export async function POST(request: Request) {
     ? await object.json<FleetSnapshot>()
     : simulation(now);
   const measuredAt = Date.parse(fleet.measuredAt);
+  if (body.action === "allLevels") {
+    const saved = await env.DB.prepare(savePolicy)
+      .bind(body.minutes, Math.max(now, body.revision + 1), body.revision)
+      .first();
+    if (!saved)
+      return fail(
+        "다른 관리자가 설정을 변경했습니다. 최신 설정을 확인해 주세요.",
+        409
+      );
+  }
   for (let attempt = 0; attempt < 5; attempt++) {
     const row = await env.DB.prepare(
       "SELECT history,version,updated FROM fleet_alert_profiles WHERE id=?"
@@ -229,12 +251,15 @@ export async function POST(request: Request) {
       await env.DB.prepare("INSERT INTO fleet_alert_devices VALUES (?,?,?)")
         .bind(digest(newToken), id, now + lifetime)
         .run();
+    const allLevels = admin ? await currentPolicy() : undefined;
     return reply(
       {
+        allLevels,
         escalations:
-          admin && object
+          allLevels && object
             ? await adminEscalations(
                 fleet.activeUrgent ?? [],
+                allLevels,
                 action === "read" ? ids : undefined
               )
             : undefined,

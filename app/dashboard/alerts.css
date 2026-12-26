@@ -198,7 +198,8 @@ dialog.fleet-alerts {
   color: #bcd6ed;
   flex-shrink: 0;
 }
-.alert-sync div,
+.alert-sync > div,
+.alert-sync section div,
 .alert-sync span,
 .alert-sync form {
   display: flex;
@@ -558,4 +559,19 @@ dialog.push-editor {
 }
 .forward-state .missing-stage {
   color: #ffb6ab;
+}
+.alert-sync .all-levels-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.all-levels-toggle strong {
+  color: #8bdfff;
+}
+.all-levels-next {
+  color: #ffd18a;
+}
+.all-levels-editor .all-levels-help {
+  margin-top: 12px;
+  font-size: 14px;
 }

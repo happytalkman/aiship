@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AllLevelsSettings } from "./all-levels-settings";
+import type { AllLevelsPolicy } from "@/lib/all-levels";
 import { CloudCheck, Link2, RefreshCw } from "lucide-react";
 import type { AlertLog, AlertChange, FleetAlert } from "@/lib/fleet-alerts";
 import type { Report } from "@/lib/fleet";
@@ -8,9 +10,11 @@ type Snapshot = {
   kind?: "admin" | "linked";
   items?: FleetAlert[];
   repeating?: string[];
+  allLevels?: AllLevelsPolicy;
   escalations?: import("@/lib/repeat").EscalationStatus[];
 };
 type Command =
+  | { action: "allLevels"; minutes: number; revision: number }
   | AlertChange
   | { action: "sync" | "issue" | "unlink" }
   | { action: "join"; code: string };
@@ -87,6 +91,7 @@ export function useAlertSync(
           kind: result.kind,
           items: result.items,
           repeating: result.repeating,
+          allLevels: result.allLevels,
           escalations: result.escalations,
         };
         snapshot.current = next;
@@ -146,6 +151,16 @@ export function AlertSync({ sync }: { sync: ReturnType<typeof useAlertSync> }) {
             "동기화 상태 확인 중"
           )}
         </span>
+        {remote?.kind === "admin" && remote.allLevels && (
+          <AllLevelsSettings
+            policy={remote.allLevels}
+            busy={busy}
+            error={error}
+            save={(minutes, revision) =>
+              run({ action: "allLevels", minutes, revision })
+            }
+          />
+        )}
         {remote && remote.kind !== "admin" && (
           <button
             className="filter"

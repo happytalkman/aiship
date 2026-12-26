@@ -37,11 +37,12 @@ export type EscalationStatus = {
   nextLevel?: number;
   due?: number;
   missingLevel?: number;
+  allLevelsDue?: number;
 };
 export type StageTimes = Map<number, number>;
 export type Supervisor = { filters: PushFilters; since: number };
 
-function eligible(e: AlertEvent, filters: PushFilters, since: number) {
+export function eligible(e: AlertEvent, filters: PushFilters, since: number) {
   return (
     !!filters.escalationMinutes &&
     e.detectedAt !== undefined &&

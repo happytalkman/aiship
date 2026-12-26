@@ -8,11 +8,27 @@ import {
   type EscalationStatus,
   type StageTimes,
   escalationStatus,
+  eligible,
   stepHistory,
   recordStep,
 } from "@/lib/repeat";
 import { activeEvents } from "./reminders";
 import { send } from "./send";
+import {
+  type AllLevelsPolicy,
+  disabledPolicy,
+  claimRound,
+  readyRound,
+  repeatWindow,
+} from "@/lib/all-levels";
+
+export async function currentPolicy() {
+  return (
+    (await env.DB.prepare(
+      "SELECT minutes,updated FROM fleet_escalation_policy WHERE id=1"
+    ).first<AllLevelsPolicy>()) ?? disabledPolicy
+  );
+}
 
 type Receiver = {
   id: number;
@@ -50,7 +66,11 @@ async function stageTimes() {
 
 // Only invoked by authenticated admin sync. Clearing a list or opening a
 // notification is not a duty officer acknowledgement.
-export async function adminEscalations(active: AlertEvent[], ids?: string[]) {
+export async function adminEscalations(
+  active: AlertEvent[],
+  policy: AllLevelsPolicy,
+  ids?: string[]
+) {
   if (!active.length) return [];
   if (ids?.length) {
     const selected = new Set(ids);
@@ -73,10 +93,25 @@ export async function adminEscalations(active: AlertEvent[], ids?: string[]) {
   for (const e of active) {
     if (ack.has(e.id)) continue;
     const status = escalationStatus(e, rules, history.get(e.id));
-    if (status) states.push(status);
+    if (!status) continue;
+    if (
+      status.sentLevel === 3 &&
+      rules.some((r) => eligible(e, r.filters, r.since))
+    ) {
+      status.allLevelsDue = repeatWindow(
+        status.sentAt,
+        policy,
+        Date.now()
+      )?.next;
+    }
+    states.push(status);
   }
   return states
-    .sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity))
+    .sort(
+      (a, b) =>
+        (a.due ?? a.allLevelsDue ?? Infinity) -
+        (b.due ?? b.allLevelsDue ?? Infinity)
+    )
     .slice(0, 50);
 }
 
@@ -120,6 +155,41 @@ async function forward(
     console.warn("Supervisor push failed, retry after lease expires");
 }
 
+async function repeatToDevice(
+  row: Receiver,
+  pending: { id: string; due: number }[],
+  policy: AllLevelsPolicy,
+  now: number
+) {
+  const claimed = await env.DB.prepare(claimRound)
+    .bind(JSON.stringify(pending), policy.updated, row.id, row.updated)
+    .all<EventRow & { scheduled: number }>();
+  if (!claimed.results.length) return;
+  const live = new Set((await activeEvents()).map((e) => e.id));
+  const remaining = claimed.results.filter((e) => live.has(e.event_id));
+  if (!remaining.length) return;
+  // The previous fetch may have raced an acknowledgement, unsubscribe or policy edit.
+  const ready = await env.DB.prepare(readyRound)
+    .bind(policy.updated, JSON.stringify(remaining), row.id, row.updated)
+    .all<EventRow>();
+  if (!ready.results.length) return;
+  const status = await send(
+    row,
+    {
+      type: "fleet",
+      time: now,
+      alarm: ready.results.length,
+      recovered: 0,
+      urgent: true,
+      reminder: true,
+      allLevels: true,
+    },
+    now + 60000
+  );
+  if (status === "failed")
+    console.warn("All-level push failed, retry at the next interval");
+}
+
 export async function dispatchEscalations(now: number) {
   const receivers = await supervisors();
   const clean = new Date(now).getUTCMinutes() === 0;
@@ -130,6 +200,9 @@ export async function dispatchEscalations(now: number) {
     const live = JSON.stringify(events.map((e) => e.id));
     const cutoff = now - 86400000;
     await env.DB.batch([
+      env.DB.prepare(
+        "DELETE FROM fleet_escalation_repeat WHERE scheduled<? AND event_id NOT IN (SELECT value FROM json_each(?))"
+      ).bind(cutoff, live),
       env.DB.prepare(
         "DELETE FROM fleet_escalation_steps WHERE sent<? AND event_id NOT IN (SELECT value FROM json_each(?))"
       ).bind(cutoff, live),
@@ -143,22 +216,36 @@ export async function dispatchEscalations(now: number) {
   }
   if (!events.length || !receivers.length) return;
   // Freeze the successful levels for this tick, independent of device order.
-  const [ack, history] = await Promise.all([acknowledgements(), stageTimes()]);
+  const [ack, history, policy] = await Promise.all([
+    acknowledgements(),
+    stageTimes(),
+    currentPolicy(),
+  ]);
+  const candidates = events
+    .filter((e) => !ack.has(e.id))
+    .map((e) => {
+      const times = history.get(e.id);
+      return { e, times, round: repeatWindow(times?.get(3), policy, now)?.due };
+    });
   for (const receiver of receivers) {
     const filters = readFilters(receiver.filters);
-    const due = events
-      .filter(
-        (e) =>
-          !ack.has(e.id) &&
-          (escalationDue(
-            e,
-            filters,
-            receiver.supervisor_since,
-            history.get(e.id)
-          ) ?? Infinity) <= now
-      )
-      .map((e) => e.id);
+    const due: string[] = [];
+    const rounds: { id: string; due: number }[] = [];
+    for (const { e, times, round } of candidates) {
+      if (round !== undefined) {
+        // Once the common interval starts, suppress any late individual
+        // stage-three push for this event on this same device.
+        if (eligible(e, filters, receiver.supervisor_since))
+          rounds.push({ id: e.id, due: round });
+      } else if (
+        (escalationDue(e, filters, receiver.supervisor_since, times) ??
+          Infinity) <= now
+      ) {
+        due.push(e.id);
+      }
+    }
     if (due.length)
       await forward(receiver, due, now, filters.escalationLevel ?? 1);
+    if (rounds.length) await repeatToDevice(receiver, rounds, policy, now);
   }
 }

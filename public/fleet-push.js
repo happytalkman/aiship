@@ -23,6 +23,8 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(
       test
         ? "관제 알림 · 수신 테스트"
+        : urgent && data.allLevels
+        ? "전체 관리자 반복 · 미확인 긴급 장애"
         : urgent && data.escalation
         ? (data.escalationLevel ?? 1) +
           "단계 상위 관리자 전달 · 미확인 긴급 장애"
@@ -42,6 +44,8 @@ self.addEventListener("push", (event) => {
         renotify: urgent && data.reminder === true,
         tag: test
           ? "fleet-test"
+          : urgent && data.allLevels
+          ? "fleet-all-levels"
           : urgent && data.escalation
           ? "fleet-escalation-" + data.time
           : urgent && data.reminder

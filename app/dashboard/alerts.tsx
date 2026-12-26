@@ -260,7 +260,8 @@ export function FleetAlerts({
         className="fleet-alerts"
         aria-labelledby="fleet-alert-heading"
         ref={dialog}
-        onClose={() => {
+        onClose={(event) => {
+          if (event.target !== event.currentTarget) return;
           setOpen(false);
           sync.setCode("");
           dismiss(latestId);
@@ -376,6 +377,12 @@ export function FleetAlerts({
                           {escalation.due <= report.serverTime
                             ? "전달 대기"
                             : "전달 예정 · " + kstTime(escalation.due).slice(5)}
+                        </div>
+                      )}
+                      {escalation.allLevelsDue !== undefined && (
+                        <div className="all-levels-next">
+                          전체 관리자 반복 · 다음{" "}
+                          {kstTime(escalation.allLevelsDue).slice(5)}
                         </div>
                       )}
                       {escalation.missingLevel && (
