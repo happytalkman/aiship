@@ -1332,3 +1332,135 @@ footer .account-link:hover {
   gap: 14px;
   align-items: center;
 }
+.resource-filter,
+.source-row,
+.inventory-filters,
+.inventory-summary,
+.publish-check > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.resource-filter {
+  margin: 12px 0;
+  flex-wrap: wrap;
+}
+.resource-filter select,
+.inventory-filters select {
+  width: auto;
+  padding: 8px 6px;
+  min-height: 39px;
+  font-size: 14px;
+}
+.resource-filter small {
+  margin: 0 0 0 auto;
+}
+.inventory-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.source-row {
+  flex-wrap: wrap;
+  margin: 8px 0 14px;
+  color: #51677d;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.source-row span,
+.inventory-summary span {
+  font-size: 13px;
+  font-weight: 650;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #e1edf9;
+}
+.source-row span {
+  background: #fff1d5;
+  color: #804e0c;
+}
+.source-row .saved-source,
+.inventory-summary .good {
+  background: #dbf6eb;
+  color: #06654f;
+}
+.inventory-summary .bad {
+  background: #ffe7ed;
+  color: #ac2038;
+}
+.source-row button,
+.inventory-summary button {
+  margin-left: auto;
+  color: #0564b6;
+}
+.inventory-summary {
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 14px 0;
+  font-size: 15px;
+}
+.inventory-summary button {
+  font-weight: 650;
+  font-size: 14px;
+  gap: 5px;
+  padding: 5px 0;
+}
+.inventory-filters select {
+  min-height: 46px;
+  font-size: 16px;
+}
+.publish-check {
+  border-radius: 12px;
+  background: #f0f6ff;
+  padding: 18px;
+  margin-bottom: 14px;
+  border: 1px solid #c7e1fe;
+}
+.inside .publish-check p {
+  font-size: 15px;
+  margin-bottom: 12px;
+}
+.inside .publish-check [role="alert"] {
+  color: #a2331a;
+}
+.publish-check > div {
+  justify-content: end;
+  gap: 20px;
+}
+.inside .status td small {
+  font-size: 13px;
+  margin: 1px 0 0;
+}
+.status .line {
+  flex-wrap: wrap;
+}
+.status .inventory-filters input {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 550px) {
+  .inventory-filters {
+    flex-wrap: wrap;
+  }
+  .status .inventory-filters input {
+    flex-basis: 135px;
+  }
+  .source-row {
+    font-size: 13px;
+  }
+  .source-row button {
+    width: 28px;
+    height: 32px;
+  }
+  .resource-filter {
+    gap: 4px;
+  }
+  .resource-filter select {
+    padding-inline: 4px;
+  }
+  .tools .fill {
+    padding: 0 10px;
+    gap: 5px;
+  }
+}

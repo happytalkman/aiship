@@ -9,6 +9,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { accountRequest, SignOut, useSession } from "../account";
+import { Console } from "./console";
 import "./style.css";
 
 function Password({ label, name }: { label: string; name: string }) {
@@ -66,7 +67,7 @@ export default function Admin() {
       form.reset();
       if (admin) {
         window.location.replace("/admin?changed=1");
-      } else window.location.replace("/");
+      } else window.location.replace("/admin");
     } catch (e) {
       setBusy(false);
       setError(
@@ -76,12 +77,14 @@ export default function Admin() {
       );
     }
   }
+  if (admin && !new URLSearchParams(window.location.search).has("account"))
+    return <Console username={admin.username} initial={admin.initial} />;
   return (
     <main className="portal-auth">
       <section className="auth-card">
-        <a className="auth-back" href="/">
+        <a className="auth-back" href={admin ? "/admin" : "/"}>
           <ArrowLeft size={17} />
-          업무 포털로 돌아가기
+          {admin ? "포털 관리로 돌아가기" : "업무 포털로 돌아가기"}
         </a>
         <div className="auth-title">
           <img src="/aiship-web.png" alt="" width="48" height="48" />

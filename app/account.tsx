@@ -96,11 +96,7 @@ export function Account({ session }: { session: Session | undefined }) {
     <div className="account-actions">
       <a href="/admin" className="account-link">
         <ShieldCheck />
-        {admin
-          ? session.initial
-            ? "초기 비밀번호 변경"
-            : "계정 설정"
-          : "관리자 로그인"}
+        {admin ? "포털 관리" : "관리자 로그인"}
       </a>
       {admin && <SignOut />}
     </div>

@@ -1,3 +1,5 @@
+import { csv, kstTime, normalized } from "./records.ts";
+export { kstTime } from "./records.ts";
 import type { Vessel } from "./fleet";
 
 export type EventRow = Vessel["incidents"][number] & { ship: string };
@@ -15,10 +17,6 @@ export function recentIncidents(
         .map((i) => ({ ...i, ship: v.name }))
     )
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-}
-
-function normalized(text: string) {
-  return text.normalize("NFC").toLowerCase().replace(/\s+/g, "");
 }
 
 export function filterIncidents(
@@ -49,20 +47,6 @@ export function duration(event: EventRow, measured: number) {
     .join(" ");
 }
 
-export function kstTime(ms: number) {
-  return new Date(ms + 9 * 3600000)
-    .toISOString()
-    .slice(0, 19)
-    .replace("T", " ");
-}
-
-function csvField(text: string) {
-  const safe = /^[\s\u0000-\u001f]*[=+@\-＝＋＠－]/.test(text)
-    ? "'" + text
-    : text;
-  return '"' + safe.replaceAll('"', '""') + '"';
-}
-
 export function incidentCsv(rows: EventRow[], measured: number, demo: boolean) {
   const header = [
     "자료 구분",
@@ -84,10 +68,7 @@ export function incidentCsv(rows: EventRow[], measured: number, demo: boolean) {
     e.resolvedAt ? kstTime(Date.parse(e.resolvedAt)) : "",
     duration(e, measured),
   ]);
-  return (
-    "\uFEFF" +
-    [header, ...body].map((row) => row.map(csvField).join(",")).join("\r\n")
-  );
+  return csv(header, body);
 }
 
 export function handoverIncidents(vessels: Vessel[], measured: number) {
