@@ -142,6 +142,11 @@ async function mutate(request: Request) {
           sessionDigest(request),
           Date.now()
         ),
+      db
+        .prepare(
+          "DELETE FROM fleet_push WHERE supervisor_since IS NOT NULL AND EXISTS (SELECT 1 FROM portal_admin WHERE id=1 AND salt=?)"
+        )
+        .bind(salt),
       db.prepare(
         "DELETE FROM admin_sessions WHERE salt NOT IN (SELECT salt FROM portal_admin)"
       ),

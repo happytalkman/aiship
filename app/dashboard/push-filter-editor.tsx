@@ -87,6 +87,7 @@ function Choices<T extends string>({
 }
 
 export function PushFilterEditor({
+  admin,
   initial,
   report,
   items,
@@ -96,6 +97,7 @@ export function PushFilterEditor({
   close,
   save,
 }: {
+  admin: boolean;
   initial: PushFilters;
   report: Report;
   items: FleetAlert[];
@@ -134,7 +136,9 @@ export function PushFilterEditor({
   const filters = {
     ...draft,
     titles: incidents ? draft.titles : null,
-    repeatMinutes: canRepeat ? draft.repeatMinutes : undefined,
+    repeatMinutes:
+      canRepeat && !draft.escalationMinutes ? draft.repeatMinutes : undefined,
+    escalationMinutes: canRepeat ? draft.escalationMinutes : undefined,
   };
   const valid = pushFilters.safeParse(filters).success;
   return (
@@ -175,7 +179,42 @@ export function PushFilterEditor({
             긴급 알림은 받지 않습니다. 선택한 심각도에 수신 시간을 적용합니다.
           </p>
         )}
-        {canRepeat && (
+        {admin && canRepeat && (
+          <fieldset>
+            <legend>
+              상위 관리자 자동 전달{" "}
+              <small>
+                {draft.escalationMinutes ? "이 기기에서 수신" : "꺼짐"}
+              </small>
+            </legend>
+            <div className="push-options">
+              {[0, ...repeatMinutes].map((minutes) => (
+                <button
+                  key={minutes}
+                  aria-pressed={(draft.escalationMinutes ?? 0) === minutes}
+                  onClick={() =>
+                    edit({ ...draft, escalationMinutes: minutes || undefined })
+                  }
+                >
+                  {(draft.escalationMinutes ?? 0) === minutes && <Check />}
+                  {minutes ? minutes + "분 후" : "사용 안 함"}
+                </button>
+              ))}
+            </div>
+            <p>
+              상위 관리자가 사용할 기기에서 지정하세요. 긴급 장애·연결 끊김 발생
+              후 관리자가 확인하지 않으면 이 기기에 한 번 전달합니다.
+            </p>
+            {draft.escalationMinutes && (
+              <p className="push-caution">
+                이 기기는 긴급 발생 즉시·반복 알림을 받지 않습니다. 로그아웃
+                후에도 자동 전달됩니다. 확인·복구·등급 하향 시 전달을
+                취소합니다.
+              </p>
+            )}
+          </fieldset>
+        )}
+        {canRepeat && !draft.escalationMinutes && (
           <fieldset>
             <legend>
               긴급 반복 알림{" "}

@@ -286,7 +286,10 @@ export function markRead(log: AlertLog, id?: string): AlertLog {
 
 // Record when a change was observed, since a late resolution may carry an
 // earlier incident timestamp than the last measurement a device has seen.
-export type AlertEvent = FleetAlert & { observedAt: number };
+export type AlertEvent = FleetAlert & {
+  observedAt: number;
+  detectedAt?: number;
+};
 export type FleetSnapshot = Report["fleet"] & {
   alertEvents?: AlertEvent[];
   activeUrgent?: AlertEvent[];
@@ -343,7 +346,13 @@ export function prepareMeasurement(
   const known = new Set(events.map((item) => item.id));
   const incoming = next.items
     .filter((item) => !known.has(item.id))
-    .map((item) => ({ ...item, observedAt: next.measuredAt }));
+    .map((item) => ({
+      ...item,
+      observedAt: next.measuredAt,
+      ...(item.severity === "긴급" && !item.label.endsWith("복구")
+        ? { detectedAt: report.serverTime }
+        : {}),
+    }));
   return {
     snapshot: {
       ...report.fleet,

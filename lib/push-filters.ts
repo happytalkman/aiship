@@ -91,14 +91,16 @@ export function pushDeadline(windows: PushWindow[] | undefined, now: number) {
 }
 
 export const repeatMinutes = [1, 5, 10, 15, 30, 60] as const;
+const minutes = z
+  .number()
+  .int()
+  .refine((n) => repeatMinutes.some((m) => m === n))
+  .optional();
 export const pushFilters = z
   .object({
     hours: pushHours.optional(),
-    repeatMinutes: z
-      .number()
-      .int()
-      .refine((n) => repeatMinutes.some((m) => m === n))
-      .optional(),
+    repeatMinutes: minutes,
+    escalationMinutes: minutes,
     severities: choices(severity, severityLevels.length).optional(),
     ships: choices(z.string().trim().min(1).max(40), 100),
     labels: choices(z.enum(pushLabels), pushLabels.length),
@@ -107,8 +109,9 @@ export const pushFilters = z
   .strict()
   .refine(
     (f) =>
-      !f.repeatMinutes ||
-      ((!f.severities || f.severities.includes("긴급")) &&
+      !(f.repeatMinutes || f.escalationMinutes) ||
+      (!(f.repeatMinutes && f.escalationMinutes) &&
+        (!f.severities || f.severities.includes("긴급")) &&
         (!f.labels ||
           f.labels.some((l) => l === "장애 발생" || l === "연결 끊김")))
   );

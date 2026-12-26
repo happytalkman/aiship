@@ -8,6 +8,7 @@ type Snapshot = {
   kind?: "admin" | "linked";
   items?: FleetAlert[];
   repeating?: string[];
+  escalations?: import("@/lib/repeat").EscalationStatus[];
 };
 type Command =
   | AlertChange
@@ -86,6 +87,7 @@ export function useAlertSync(
           kind: result.kind,
           items: result.items,
           repeating: result.repeating,
+          escalations: result.escalations,
         };
         snapshot.current = next;
         update(next);

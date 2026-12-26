@@ -71,6 +71,7 @@ export type Notice =
   | (NonNullable<ReturnType<typeof pushSummary>> & {
       urgent?: boolean;
       reminder?: boolean;
+      escalation?: boolean;
     })
   | { type: "test" };
 
@@ -84,7 +85,11 @@ export function planPush(
 ) {
   const plans: { notice: Notice; deadline?: number }[] = [];
   const urgent = pushSummary(
-    events.filter((e) => e.severity === "긴급"),
+    events.filter(
+      (e) =>
+        e.severity === "긴급" &&
+        (!filters.escalationMinutes || e.label.endsWith("복구"))
+    ),
     time,
     filters
   );

@@ -133,6 +133,14 @@ test("서비스 워커는 테스트와 실측을 구별하고 클릭하면 관�
       urgent: true,
       reminder: true,
     },
+    {
+      type: "fleet",
+      alarm: 1,
+      recovered: 0,
+      time: 11,
+      urgent: true,
+      escalation: true,
+    },
   ]) {
     handlers.push({ data: { json: () => payload }, waitUntil });
     await pending;
@@ -145,6 +153,9 @@ test("서비스 워커는 테스트와 실측을 구별하고 클릭하면 관�
   assert.match(notices[4].title, /미확인 긴급.*반복/);
   assert.equal(notices[4].renotify, true);
   assert.notEqual(notices[4].tag, notices[2].tag);
+  assert.match(notices[5].title, /상위 관리자 전달/);
+  assert.notEqual(notices[5].tag, notices[4].tag);
+  assert.equal(notices[5].body, "장애·연결 끊김 1건");
   handlers.notificationclick({ notification: { close() {} }, waitUntil });
   await pending;
   assert.deepEqual(urls, ["/dashboard#alerts"]);

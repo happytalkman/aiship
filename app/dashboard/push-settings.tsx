@@ -50,9 +50,11 @@ async function existing() {
 }
 
 export function PushSettings({
+  admin,
   report,
   items,
 }: {
+  admin: boolean;
   report: Report;
   items: FleetAlert[];
 }) {
@@ -259,6 +261,10 @@ export function PushSettings({
                   (filters.severities.includes("긴급") &&
                     filters.severities.length > 1)) &&
                 " · 긴급 24시간"}
+              {filters.escalationMinutes &&
+                " · 상위 관리자 수신 · " +
+                  filters.escalationMinutes +
+                  "분 미확인 시"}
               {filters.repeatMinutes &&
                 " · 확인까지 " + filters.repeatMinutes + "분마다 반복"}
             </span>
@@ -266,7 +272,9 @@ export function PushSettings({
           <button
             className="filter"
             aria-haspopup="dialog"
-            disabled={busy || pending}
+            disabled={
+              busy || pending || (!!filters.escalationMinutes && !admin)
+            }
             onClick={() => {
               setMessage("");
               setEditing(true);
@@ -277,8 +285,14 @@ export function PushSettings({
           </button>
         </div>
       )}
+      {filters.escalationMinutes && !admin && (
+        <p>
+          상위 관리자 수신 설정 변경과 장애 확인은 관리자 로그인이 필요합니다.
+        </p>
+      )}
       {editing && (
         <PushFilterEditor
+          admin={admin}
           initial={filters}
           report={report}
           items={items}

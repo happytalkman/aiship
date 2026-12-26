@@ -129,7 +129,8 @@ export function FleetAlerts({
   const sync = useAlertSync(report, admin, local, dismiss);
   const { remote, busy } = sync;
   const alertItems = remote?.items ?? (remote || sync.error ? local.items : []);
-  const waiting = new Set(remote?.repeating);
+  const forwarding = new Map(remote?.escalations?.map((e) => [e.id, e]));
+  const waiting = new Set([...(remote?.repeating ?? []), ...forwarding.keys()]);
   const pending = (report.activeUrgent ?? []).filter((e) => waiting.has(e.id));
   // Keep pending alarms reachable even after the 50-item journal rolls over.
   const idsPending = new Set(pending.map((e) => e.id));
@@ -288,7 +289,13 @@ export function FleetAlerts({
             sync={sync}
           />
         )}
-        {isOpen && <PushSettings report={report} items={items} />}
+        {isOpen && (
+          <PushSettings
+            admin={remote?.kind === "admin"}
+            report={report}
+            items={items}
+          />
+        )}
         <div className="alert-controls">
           <div className="tabs">
             <button aria-pressed={!onlyUnread} onClick={() => filter(false)}>
@@ -318,6 +325,7 @@ export function FleetAlerts({
             </p>
           )}
           {shown.map((item) => {
+            const escalation = forwarding.get(item.id);
             const restored = item.label.endsWith("복구");
             const present = report.fleet.vessels.some(
               (v) => v.name === item.ship
@@ -345,10 +353,22 @@ export function FleetAlerts({
                     </time>
                     {!item.read && (
                       <span>
-                        {idsPending.has(item.id) ? "반복 중" : "미확인"}
+                        {remote?.repeating?.includes(item.id)
+                          ? "반복 중"
+                          : "미확인"}
                       </span>
                     )}
                   </div>
+                  {escalation && (
+                    <div className="forward-state" data-sent={escalation.sent}>
+                      {escalation.sent
+                        ? "상위 관리자 전달됨"
+                        : escalation.due <= report.serverTime
+                        ? "상위 관리자 전달 대기"
+                        : kstTime(escalation.due).slice(5) +
+                          " 상위 관리자 전달 예정"}
+                    </div>
+                  )}
                   <p>
                     {item.ship} · {item.detail}
                   </p>
@@ -392,8 +412,10 @@ export function FleetAlerts({
           {clearing ? (
             <>
               <p>
-                {scope}의 알림 {clearing.size}건을 지울까요? 실제 장애 기록은
-                유지됩니다.
+                {scope}의 알림 {clearing.size}건을 지울까요?{" "}
+                {forwarding.size > 0 &&
+                  "확인 전인 상위 관리자 전달은 계속됩니다. "}
+                실제 장애 기록은 유지됩니다.
               </p>
               <div>
                 <button

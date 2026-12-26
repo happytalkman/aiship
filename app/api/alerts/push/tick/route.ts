@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { digest } from "../../../access";
+import { dispatchEscalations } from "../escalations";
 import { dispatchReminders } from "../reminders";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +31,7 @@ export async function GET(request: Request) {
 }
 export async function POST(request: Request) {
   if (!authorized(request)) return new Response(null, { status: 403 });
-  await dispatchReminders(Date.now());
+  const now = Date.now();
+  await Promise.all([dispatchReminders(now), dispatchEscalations(now)]);
   return new Response(null, { status: 204 });
 }

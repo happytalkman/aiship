@@ -4,6 +4,7 @@ import {
   subscriptionSchema,
   syncRepeats,
 } from "./profile";
+import { adminEscalations } from "./push/escalations";
 import { env } from "cloudflare:workers";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -230,6 +231,13 @@ export async function POST(request: Request) {
         .run();
     return reply(
       {
+        escalations:
+          admin && object
+            ? await adminEscalations(
+                fleet.activeUrgent ?? [],
+                action === "read" ? ids : undefined
+              )
+            : undefined,
         repeating: await syncRepeats(id, body.subscription, ids),
         scope: digest(id),
         kind: admin ? "admin" : "linked",

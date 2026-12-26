@@ -88,11 +88,21 @@ export async function POST(request: Request) {
   if (!(await reserve(request, now)))
     return fail("요청이 많습니다. 잠시 후 다시 시도해 주세요.", 429);
   const { filters, revision } = parsed.data;
-  const profile = filters?.repeatMinutes
-    ? (await alertProfile(request, now)).profile
-    : null;
+  const identity = filters ? await alertProfile(request, now) : null;
+  if (filters?.escalationMinutes && !identity?.admin)
+    return fail("상위 관리자 수신은 관리자 로그인 후 지정할 수 있습니다.", 403);
+  const profile = filters?.repeatMinutes ? identity?.profile : null;
   if (action === "configure") {
     if (!filters || !revision) return fail("수신 조건을 확인해 주세요.", 400);
+    if (
+      !identity?.admin &&
+      (await env.DB.prepare(
+        "SELECT 1 FROM fleet_push WHERE endpoint_hash=? AND subscription=? AND supervisor_since IS NOT NULL"
+      )
+        .bind(hash, json)
+        .first())
+    )
+      return fail("상위 관리자 수신 설정은 관리자 로그인 후 변경하세요.", 403);
     const keep = filters.repeatMinutes
       ? (await activeEvents())
           .filter((e) => matchesReminder(e, filters))
@@ -110,8 +120,17 @@ export async function POST(request: Request) {
         `UPDATE fleet_repeat SET due=? WHERE push_id IN (${where})`
       ).bind(now + (filters.repeatMinutes ?? 0) * 60000, hash, json, revision),
       env.DB.prepare(
-        "UPDATE fleet_push SET filters=?,repeat_scope=?,updated=MAX(updated+1,?) WHERE endpoint_hash=? AND subscription=? AND updated=? RETURNING updated"
-      ).bind(JSON.stringify(filters), profile, now, hash, json, revision),
+        "UPDATE fleet_push SET filters=?,repeat_scope=?,supervisor_since=CASE WHEN ? THEN COALESCE(supervisor_since,?) ELSE NULL END,updated=MAX(updated+1,?) WHERE endpoint_hash=? AND subscription=? AND updated=? RETURNING updated"
+      ).bind(
+        JSON.stringify(filters),
+        profile,
+        filters.escalationMinutes ?? 0,
+        now,
+        now,
+        hash,
+        json,
+        revision
+      ),
     ]);
     const row = result[2].results[0];
     return row
@@ -133,9 +152,16 @@ export async function POST(request: Request) {
       return fail("구독 키가 올바르지 않습니다.", 400);
     }
     await env.DB.prepare(
-      "INSERT OR IGNORE INTO fleet_push(endpoint_hash,subscription,updated,filters,repeat_scope) VALUES (?,?,?,?,?)"
+      "INSERT OR IGNORE INTO fleet_push(endpoint_hash,subscription,updated,filters,repeat_scope,supervisor_since) VALUES (?,?,?,?,?,?)"
     )
-      .bind(hash, json, now, JSON.stringify(filters ?? allPush), profile)
+      .bind(
+        hash,
+        json,
+        now,
+        JSON.stringify(filters ?? allPush),
+        profile,
+        filters?.escalationMinutes ? now : null
+      )
       .run();
     const match = await env.DB.prepare(
       "SELECT updated,filters FROM fleet_push WHERE endpoint_hash=? AND subscription=?"

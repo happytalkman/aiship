@@ -542,3 +542,12 @@ dialog.push-editor {
   flex-direction: column;
   gap: 6px;
 }
+.forward-state {
+  margin-top: 5px;
+  font-size: 14px;
+  color: #ffd18a;
+  font-weight: 650;
+}
+.forward-state[data-sent="true"] {
+  color: #8bdfcb;
+}
