@@ -38,6 +38,7 @@ import {
 import { Metrics, PatrolBoat } from "./visuals";
 import { useSession } from "../account";
 import { download } from "./download";
+import { FleetAlerts } from "./alerts";
 import { Handover } from "./handover";
 import { ImportFleet } from "./import-fleet";
 import {
@@ -492,6 +493,9 @@ export default function Dashboard() {
             </label>
           </div>
           <div className="data-tools">
+            {data && (
+              <FleetAlerts key={data.mode} report={data} choose={choose} />
+            )}
             {fleet && (
               <Handover
                 vessels={vessels}
