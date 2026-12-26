@@ -123,12 +123,17 @@ test("서비스 워커는 테스트와 실측을 구별하고 클릭하면 관�
   for (const payload of [
     { type: "test" },
     { type: "fleet", alarm: 2, recovered: 1, time: 9 },
+    { type: "fleet", alarm: 1, recovered: 0, time: 9, urgent: true },
+    { type: "fleet", alarm: 0, recovered: 1, time: 10, urgent: true },
   ]) {
     handlers.push({ data: { json: () => payload }, waitUntil });
     await pending;
   }
   assert.match(notices[0].title, /테스트/);
   assert.match(notices[1].body, /2건.*복구 1건/);
+  assert.match(notices[2].title, /^긴급/);
+  assert.notEqual(notices[2].tag, notices[1].tag);
+  assert.match(notices[3].title, /긴급.*복구/);
   handlers.notificationclick({ notification: { close() {} }, waitUntil });
   await pending;
   assert.deepEqual(urls, ["/dashboard#alerts"]);

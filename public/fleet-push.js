@@ -11,6 +11,7 @@ self.addEventListener("push", (event) => {
     data = event.data?.json();
   } catch {}
   const test = data?.type === "test";
+  const urgent = data?.type === "fleet" && data.urgent === true;
   const counts = [];
   if (data?.type === "fleet") {
     if (Number.isInteger(data.alarm) && data.alarm > 0)
@@ -20,14 +21,22 @@ self.addEventListener("push", (event) => {
   }
   event.waitUntil(
     self.registration.showNotification(
-      test ? "관제 알림 · 수신 테스트" : "함정 통합 관제",
+      test
+        ? "관제 알림 · 수신 테스트"
+        : urgent
+        ? data.alarm > 0
+          ? "긴급 · 함정 통합 관제"
+          : "긴급 장애 복구 · 함정 통합 관제"
+        : "함정 통합 관제",
       {
         body: test
           ? "이 기기에서 푸시 알림을 받을 수 있습니다."
           : counts.join(" · ") || "새 관제 알림을 확인하세요.",
         icon: "/aiship-web.png",
         lang: "ko",
-        tag: test ? "fleet-test" : "fleet-" + (data?.time ?? Date.now()),
+        tag: test
+          ? "fleet-test"
+          : (urgent ? "fleet-urgent-" : "fleet-") + (data?.time ?? Date.now()),
       }
     )
   );

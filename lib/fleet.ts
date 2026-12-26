@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { telemetrySeverity } from "./severity.mjs";
 
 const count = z.number().int().min(0).max(100000);
 const label = z.string().trim().min(1).max(40);
@@ -17,6 +18,7 @@ const stamp = z
 const incident = z
   .object({
     title: z.string().trim().min(1).max(80),
+    severity: telemetrySeverity.optional(),
     startedAt: stamp,
     resolvedAt: stamp.nullable(),
   })
@@ -28,6 +30,7 @@ const vessel = z
   .object({
     name: label,
     equipment: z.array(equipment).min(1).max(30),
+    networkSeverity: telemetrySeverity.optional(),
     // Oldest first. The last measurement is current, null means the link is down.
     rttMs: z
       .array(z.number().finite().min(0).max(120000).nullable())

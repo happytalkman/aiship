@@ -185,6 +185,16 @@ export function ImportFleet({
                       등록 예정 {preview.vessels.length}척 ·{" "}
                       {kstTime(Date.parse(preview.measuredAt))} KST
                     </strong>
+                    {preview.vessels.some(
+                      (v) =>
+                        v.networkSeverity === "긴급" ||
+                        v.incidents.some((i) => i.severity === "긴급")
+                    ) && (
+                      <p className="import-warning">
+                        긴급 등급이 포함되어 있습니다. 새 긴급 알림은 수신
+                        시간과 관계없이 발송됩니다.
+                      </p>
+                    )}
                     {serverNow(base) - Date.parse(preview.measuredAt) >
                       delayedAfter && (
                       <p className="import-warning">

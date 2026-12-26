@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { pushDeadline, readFilters } from "@/lib/push-filters";
 import type { AlertEvent } from "@/lib/fleet-alerts";
-import { deliver, pushSummary, type Notice } from "@/lib/fleet-push";
+import { deliver, planPush, type Notice } from "@/lib/fleet-push";
 
 export function pushKeys() {
   const { PUSH_PUBLIC_KEY: publicKey, PUSH_PRIVATE_KEY: privateKey } =
@@ -70,9 +70,13 @@ export async function broadcast(
           // Use the server's dispatch time for every device in this batch.
           // Delayed telemetry can have a much older measurement timestamp.
           const deadline = pushDeadline(filters.hours, cutoff);
-          if (deadline === null) return;
-          const notice = pushSummary(events, time, filters);
-          if (notice) return send(row, notice, deadline);
+          let failed = false;
+          for (const job of planPush(events, time, filters, deadline)) {
+            const status = await send(row, job.notice, job.deadline);
+            if (status === "expired") return status;
+            if (status === "failed") failed = true;
+          }
+          return failed ? "failed" : "done";
         })
       );
       failed += batch.filter(

@@ -49,6 +49,11 @@ export function pushSummary(
     if (event.observedAt !== time || (ships && !ships.has(event.ship)))
       continue;
     if (filters?.labels && !filters.labels.includes(event.label)) continue;
+    if (
+      filters?.severities &&
+      !filters.severities.includes(event.severity ?? "일반")
+    )
+      continue;
     if (titles && event.label.startsWith("장애") && !titles.has(event.detail))
       continue;
     if (event.label.endsWith("복구")) recovered++;
@@ -63,8 +68,34 @@ export function pushSummary(
   };
 }
 export type Notice =
-  | NonNullable<ReturnType<typeof pushSummary>>
+  | (NonNullable<ReturnType<typeof pushSummary>> & { urgent?: boolean })
   | { type: "test" };
+
+// Split before aggregation: a single urgent incident must never wake the
+// recipient for an unrelated, scheduled incident in the same measurement.
+export function planPush(
+  events: AlertEvent[],
+  time: number,
+  filters: PushFilters,
+  deadline: number | null
+) {
+  const plans: { notice: Notice; deadline?: number }[] = [];
+  const urgent = pushSummary(
+    events.filter((e) => e.severity === "긴급"),
+    time,
+    filters
+  );
+  if (urgent) plans.push({ notice: { ...urgent, urgent: true } });
+  if (deadline !== null) {
+    const normal = pushSummary(
+      events.filter((e) => e.severity !== "긴급"),
+      time,
+      filters
+    );
+    if (normal) plans.push({ notice: normal, deadline });
+  }
+  return plans;
+}
 
 export async function deliver(
   subscription: PushSubscription,

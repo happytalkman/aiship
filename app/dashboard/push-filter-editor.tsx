@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, X } from "lucide-react";
+import { severityLevels } from "@/lib/severity.mjs";
 import { PushHoursEditor } from "./push-hours-editor";
 import type { Report } from "@/lib/fleet";
 import type { FleetAlert } from "@/lib/fleet-alerts";
@@ -148,6 +149,23 @@ export function PushFilterEditor({
           선택한 함정에서 선택한 유형의 변화가 생기면 이 기기로 알립니다. 각
           항목은 여러 개 선택할 수 있습니다.
         </p>
+        <Choices
+          heading="장애 심각도"
+          all="모든 심각도"
+          options={severityLevels}
+          selected={draft.severities ?? null}
+          change={(severities) => edit({ ...draft, severities })}
+        />
+        {!draft.severities || draft.severities.includes("긴급") ? (
+          <p className="urgent-rule">
+            <b>긴급은 24시간 수신</b>선택한 함정·유형·장애명에 맞는 긴급 알림은
+            요일과 시간에 관계없이 발송합니다.
+          </p>
+        ) : (
+          <p>
+            긴급 알림은 받지 않습니다. 선택한 심각도에 수신 시간을 적용합니다.
+          </p>
+        )}
         <PushHoursEditor
           hours={draft.hours}
           change={(hours) => edit({ ...draft, hours })}

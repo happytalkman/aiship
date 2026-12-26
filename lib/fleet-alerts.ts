@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { severity, severityLevels } from "./severity.mjs";
 import type { Report, Vessel } from "./fleet";
 
 export const alertLimit = 50;
@@ -20,6 +21,8 @@ export const alertHistory = z.object({
         id: z.string().min(1).max(1024),
         ship: shipName,
         label: z.enum(["장애 발생", "장애 복구", "연결 끊김", "연결 복구"]),
+        severity: severity.optional(),
+        escalated: z.boolean().optional(),
         detail: z.string().min(1).max(80),
         time: timestamp,
         read: z.boolean(),
@@ -34,6 +37,8 @@ const savedLog = alertHistory
         z.object({
           name: shipName,
           down: z.boolean(),
+          networkSeverity: severity.optional(),
+          levels: z.record(severity).optional(),
           open: z.array(z.string().max(512)).max(200),
         })
       )
@@ -119,8 +124,35 @@ export function saveAlerts(log: AlertLog): AlertStorage {
 
 type Incident = Vessel["incidents"][number];
 
+type Level = NonNullable<Incident["severity"]>;
+function raised(before: Level | undefined, after: Level) {
+  return (
+    severityLevels.indexOf(after) < severityLevels.indexOf(before ?? "일반")
+  );
+}
+
 function incidentKey(i: Incident) {
   return JSON.stringify([i.title, Date.parse(i.startedAt)]);
+}
+
+function alertBaseline(report: Report): AlertLog {
+  // Only retain the fields needed to compare the next measurement.
+  return {
+    mode: report.mode,
+    measuredAt: Date.parse(report.fleet.measuredAt),
+    items: [],
+    vessels: report.fleet.vessels.map((v) => ({
+      name: v.name,
+      down: v.rttMs.at(-1) === null,
+      networkSeverity: v.networkSeverity ?? "일반",
+      levels: Object.fromEntries(
+        v.incidents
+          .filter((i) => !i.resolvedAt && i.severity)
+          .map((i) => [incidentKey(i), i.severity!])
+      ) as Record<string, Level>,
+      open: v.incidents.filter((i) => !i.resolvedAt).map(incidentKey),
+    })),
+  };
 }
 
 export function updateAlerts(
@@ -132,59 +164,97 @@ export function updateAlerts(
   const sameMode = previous && previous.mode === report.mode;
   if (sameMode && now <= previous.measuredAt) return previous;
 
-  // Only retain the fields needed to compare the next measurement.
-  const baseline = {
-    mode: report.mode,
-    measuredAt: now,
-    vessels: report.fleet.vessels.map((v) => ({
-      name: v.name,
-      down: v.rttMs.at(-1) === null,
-      open: v.incidents.filter((i) => !i.resolvedAt).map(incidentKey),
-    })),
-  };
-  if (!sameMode) return { ...baseline, items: [] };
-
-  const lastTime = previous.measuredAt;
-  const before = new Map(previous.vessels.map((v) => [v.name, v]));
+  const baseline = alertBaseline(report);
+  if (!sameMode && report.mode === "demo") return baseline;
+  const priorLog = sameMode ? previous : undefined;
+  const lastTime = priorLog?.measuredAt ?? -Infinity;
+  const before = new Map(priorLog?.vessels.map((v) => [v.name, v]));
   const added = new Map<string, FleetAlert>();
   for (const vessel of report.fleet.vessels) {
     const ship = vessel.name;
     const prior = before.get(ship);
-    if (!prior) continue;
 
     function add(
       label: FleetAlert["label"],
       detail: string,
       time: number,
-      key: string
+      key: string,
+      severity: Level,
+      escalated = false
     ) {
-      const id = JSON.stringify([ship, label, key]);
-      added.set(id, { id, ship, label, detail, time, read: false });
+      const id = JSON.stringify(
+        escalated ? [ship, label, key, "raised", time] : [ship, label, key]
+      );
+      added.set(id, {
+        id,
+        ship,
+        label,
+        detail,
+        time,
+        severity,
+        ...(escalated ? { escalated: true } : {}),
+        read: false,
+      });
     }
 
     const down = vessel.rttMs.at(-1) === null;
-    if (down !== prior.down)
-      add(down ? "연결 끊김" : "연결 복구", "함정 네트워크", now, String(now));
+    const networkLevel = vessel.networkSeverity ?? "일반";
+    if (prior ? down !== prior.down : down && networkLevel === "긴급") {
+      add(
+        down ? "연결 끊김" : "연결 복구",
+        "함정 네트워크",
+        now,
+        String(now),
+        down
+          ? networkLevel
+          : vessel.networkSeverity ?? prior?.networkSeverity ?? "일반"
+      );
+    } else if (
+      prior?.down &&
+      down &&
+      raised(prior.networkSeverity, networkLevel)
+    ) {
+      add("연결 끊김", "함정 네트워크", now, String(now), networkLevel, true);
+    }
 
-    const open = new Set(prior.open);
+    const open = new Set(prior?.open);
     for (const incident of vessel.incidents) {
       const key = incidentKey(incident);
       const start = Date.parse(incident.startedAt);
-      // An incident may start and finish between polls. Backfilled history
-      // and dropped rows alone are not evidence of a new state change.
-      if (start > lastTime) add("장애 발생", incident.title, start, key);
-      if (incident.resolvedAt) {
+      const level = incident.severity ?? "일반";
+      // A newly observed active emergency also counts on a first measurement.
+      // Old resolved incidents and ordinary baselines do not trigger alerts.
+      if (
+        (prior && start > lastTime) ||
+        (!open.has(key) && !incident.resolvedAt && level === "긴급")
+      ) {
+        add("장애 발생", incident.title, start, key, level);
+      } else if (
+        open.has(key) &&
+        !incident.resolvedAt &&
+        raised(prior?.levels?.[key], level)
+      ) {
+        add("장애 발생", incident.title, now, key, level, true);
+      }
+      if (prior && incident.resolvedAt) {
         const end = Date.parse(incident.resolvedAt);
         if (end > lastTime || open.has(key))
-          add("장애 복구", incident.title, end, key);
+          add(
+            "장애 복구",
+            incident.title,
+            end,
+            key,
+            incident.severity ?? prior.levels?.[key] ?? "일반"
+          );
       }
     }
   }
 
-  if (!added.size) return { ...baseline, items: previous.items };
-  const existing = new Set(previous.items.map((item) => item.id));
+  const priorItems = priorLog?.items ?? [];
+  if (!added.size) return { ...baseline, items: priorItems };
+  const existing = new Set(priorItems.map((item) => item.id));
   const fresh = [...added.values()].filter((item) => !existing.has(item.id));
-  const items = [...fresh, ...previous.items]
+  const items = [...fresh, ...priorItems]
     .sort(
       (a, b) =>
         b.time - a.time ||
@@ -221,11 +291,11 @@ export function prepareMeasurement(
   previous: FleetSnapshot | undefined,
   report: Report
 ) {
-  if (!previous)
-    return { snapshot: { ...report.fleet, alertEvents: [] }, incoming: [] };
-  const before = updateAlerts(undefined, { ...report, fleet: previous });
+  const before = previous
+    ? alertBaseline({ ...report, fleet: previous })
+    : undefined;
   const next = updateAlerts(before, report, Infinity);
-  const events = previous.alertEvents ?? [];
+  const events = previous?.alertEvents ?? [];
   const known = new Set(events.map((item) => item.id));
   const incoming = next.items
     .filter((item) => !known.has(item.id))

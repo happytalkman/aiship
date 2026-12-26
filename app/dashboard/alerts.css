@@ -504,3 +504,35 @@ dialog.push-editor {
 .push-window [role="alert"] {
   color: var(--amber);
 }
+.push-scroll .urgent-rule {
+  border-radius: 9px;
+  padding: 10px 12px;
+  background: #392632;
+  color: #ffe0d8;
+  margin-top: 10px;
+}
+.urgent-rule b {
+  color: #ffab97;
+  display: block;
+  margin-bottom: 2px;
+}
+.alert-meta .severity-flag,
+.event .severity-flag {
+  display: inline-block;
+  font-size: 14px;
+  font-weight: 650;
+  color: #bdd6e9;
+  background: #24394e;
+  border-radius: 6px;
+  padding: 2px 7px;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+.severity-flag[data-level="긴급"] {
+  background: #54272f;
+  color: #ffb6ab;
+}
+.severity-flag[data-level="중요"] {
+  background: #443422;
+  color: #ffd38a;
+}

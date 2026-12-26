@@ -38,6 +38,7 @@ export function simulation(now: number): Fleet {
         const end = start + duration * minute;
         incidents.push({
           title: titles[id],
+          severity: id === 3 ? "긴급" : id === 2 || id === 0 ? "중요" : "일반",
           startedAt: iso(start),
           resolvedAt: end <= t ? iso(end) : null,
         });
@@ -49,6 +50,7 @@ export function simulation(now: number): Fleet {
         Math.floor(t / (2 * hour)) * 2 * hour - (index === 1 ? 4 : 18) * 60000;
       incidents.push({
         title: index === 1 ? titles[0] : titles[5],
+        severity: index === 1 ? "중요" : "일반",
         startedAt: iso(start),
         resolvedAt: null,
       });

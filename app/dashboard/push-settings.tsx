@@ -241,14 +241,24 @@ export function PushSettings({
               : "전체 함정"}{" "}
             · {filters.labels ? filters.labels.join(" · ") : "모든 유형"}
             {filters.titles && " · 장애명 " + filters.titles.length + "개"}
+            {" · "}
+            {filters.severities?.join("·") ?? "모든 심각도"}
             <span className="push-hours-summary">
-              {filters.hours
+              {filters.severities?.length === 1 &&
+              filters.severities[0] === "긴급"
+                ? "긴급 24시간"
+                : filters.hours
                 ? describeWindow(filters.hours[0]) +
                   (filters.hours.length > 1
                     ? " 외 " + (filters.hours.length - 1) + "개"
                     : "") +
                   " (KST)"
                 : "매일 24시간"}
+              {filters.hours &&
+                (!filters.severities ||
+                  (filters.severities.includes("긴급") &&
+                    filters.severities.length > 1)) &&
+                " · 긴급 24시간"}
             </span>
           </span>
           <button

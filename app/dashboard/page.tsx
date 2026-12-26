@@ -384,7 +384,15 @@ function Incidents({
                 {resolvedAt ? <CircleCheck /> : <CircleAlert />}
               </span>
               <div>
-                <strong>{title}</strong>
+                <strong>
+                  <span
+                    className="severity-flag"
+                    data-level={event.severity ?? "일반"}
+                  >
+                    {event.severity ?? "일반"}
+                  </span>{" "}
+                  {title}
+                </strong>
                 <small>
                   <button onClick={() => choose(ship)}>{ship}</button> ·{" "}
                   {stamp(

@@ -221,7 +221,9 @@ export function FleetAlerts({
               <Bell />
               <span>
                 <b>
-                  {latest.label} · {latest.ship}
+                  {latest.severity ?? "일반"}
+                  {latest.escalated ? " 상향" : ""} · {latest.label} ·{" "}
+                  {latest.ship}
                 </b>
                 <span>{latest.detail}</span>
               </span>
@@ -312,6 +314,13 @@ export function FleetAlerts({
                 {restored ? <CircleCheck /> : <CircleAlert />}
                 <div>
                   <div className="alert-meta">
+                    <span
+                      className="severity-flag"
+                      data-level={item.severity ?? "일반"}
+                    >
+                      {item.severity ?? "일반"}
+                      {item.escalated ? " 상향" : ""}
+                    </span>
                     <strong>{item.label}</strong>
                     <time dateTime={new Date(item.time).toISOString()}>
                       {kstTime(item.time).slice(5)}

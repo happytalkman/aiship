@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { severity, severityLevels } from "./severity.mjs";
 import type { FleetAlert } from "./fleet-alerts";
 
 export const pushLabels = [
@@ -92,6 +93,7 @@ export function pushDeadline(windows: PushWindow[] | undefined, now: number) {
 export const pushFilters = z
   .object({
     hours: pushHours.optional(),
+    severities: choices(severity, severityLevels.length).optional(),
     ships: choices(z.string().trim().min(1).max(40), 100),
     labels: choices(z.enum(pushLabels), pushLabels.length),
     titles: choices(z.string().trim().min(1).max(80), 100),
