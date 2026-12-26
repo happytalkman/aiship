@@ -245,3 +245,41 @@ dialog.fleet-alerts {
 .alert-sync .filter {
   padding-inline: 10px;
 }
+.fleet-push {
+  margin: 10px clamp(14px, 4vw, 24px) 0;
+  border-block: 1px solid var(--edge);
+  padding-block: 10px;
+  flex-shrink: 0;
+  color: #bcd6ed;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.fleet-push > div,
+.fleet-push .push-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.fleet-push .push-toggle {
+  color: var(--fg);
+  margin-right: auto;
+  min-height: 34px;
+}
+.fleet-push svg {
+  width: 16px;
+  height: 16px;
+}
+.fleet-push .filter {
+  padding-inline: 10px;
+}
+.fleet-push span {
+  color: #bcd6ed;
+}
+.fleet-push span[data-on="true"],
+.fleet-push [role="status"] {
+  color: #8bdfff;
+}
+.fleet-push p:not(:empty) {
+  margin-top: 6px;
+}

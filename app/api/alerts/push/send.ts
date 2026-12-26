@@ -1,0 +1,66 @@
+import { env } from "cloudflare:workers";
+import { deliver, type Notice } from "@/lib/fleet-push";
+
+export function pushKeys() {
+  const { PUSH_PUBLIC_KEY: publicKey, PUSH_PRIVATE_KEY: privateKey } =
+    env as Cloudflare.Env & {
+      PUSH_PUBLIC_KEY?: string;
+      PUSH_PRIVATE_KEY?: string;
+    };
+  return publicKey && privateKey
+    ? { publicKey, privateKey, subject: "https://aiship.codeface.co" }
+    : null;
+}
+type Device = { id: number; subscription: string; updated: number };
+
+async function send(row: Device, notice: Notice) {
+  const keys = pushKeys();
+  if (!keys) return "failed";
+  const status = await deliver(JSON.parse(row.subscription), keys, notice);
+  if (status === "expired") {
+    await env.DB.prepare("DELETE FROM fleet_push WHERE id=? AND updated=?")
+      .bind(row.id, row.updated)
+      .run();
+  }
+  return status;
+}
+
+export async function sendTest(hash: string, at: number) {
+  await new Promise((resolve) => setTimeout(resolve, 10000));
+  const row = await env.DB.prepare(
+    "SELECT id,subscription,updated FROM fleet_push WHERE endpoint_hash=? AND test_at=?"
+  )
+    .bind(hash, at)
+    .first<Device>();
+  if (!row) return;
+  const status = await send(row, { type: "test" });
+  await env.DB.prepare(
+    "UPDATE fleet_push SET test_status=? WHERE id=? AND test_at=?"
+  )
+    .bind(status, row.id, at)
+    .run();
+}
+
+export async function broadcast(notice: Notice, cutoff: number) {
+  if (!pushKeys()) return;
+  let cursor = 0;
+  let failed = 0;
+  for (;;) {
+    const { results } = await env.DB.prepare(
+      "SELECT id,subscription,updated FROM fleet_push WHERE id>? AND updated<=? ORDER BY id LIMIT 40"
+    )
+      .bind(cursor, cutoff)
+      .all<Device>();
+    for (let i = 0; i < results.length; i += 5) {
+      const batch = await Promise.allSettled(
+        results.slice(i, i + 5).map((row) => send(row, notice))
+      );
+      failed += batch.filter(
+        (r) => r.status === "rejected" || r.value === "failed"
+      ).length;
+    }
+    if (results.length < 40) break;
+    cursor = results[results.length - 1].id;
+  }
+  if (failed) console.warn("Fleet push delivery failures", failed);
+}

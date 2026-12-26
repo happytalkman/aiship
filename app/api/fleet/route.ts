@@ -1,5 +1,7 @@
 import { adminOnly } from "../access";
-import { env } from "cloudflare:workers";
+import { pushSummary } from "@/lib/fleet-push";
+import { broadcast } from "../alerts/push/send";
+import { env, waitUntil } from "cloudflare:workers";
 import {
   fleetLimit,
   futureTolerance,
@@ -65,5 +67,12 @@ export const PUT = adminOnly(async (request: Request) => {
       ? { etagMatches: previous.etag }
       : { etagDoesNotMatch: "*" },
   });
+  const notice = pushSummary(snapshot.alertEvents ?? [], time);
+  if (saved && notice)
+    waitUntil(
+      broadcast(notice, Date.now()).catch(() =>
+        console.warn("Fleet push dispatch failed")
+      )
+    );
   return new Response(null, { status: saved ? 204 : 409 });
 });

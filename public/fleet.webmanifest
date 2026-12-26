@@ -1,0 +1,15 @@
+{
+  "id": "/dashboard",
+  "name": "AI 디지털 함정 통합 관제",
+  "short_name": "함정 관제",
+  "lang": "ko",
+  "start_url": "/dashboard",
+  "scope": "/dashboard",
+  "display": "standalone",
+  "background_color": "#071a2e",
+  "theme_color": "#102740",
+  "icons": [
+    {"src":"/aiship-web.png","sizes":"256x256","type":"image/png"},
+    {"src":"/favicon.svg","sizes":"any","type":"image/svg+xml"}
+  ]
+}

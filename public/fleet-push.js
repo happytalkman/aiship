@@ -1,0 +1,54 @@
+// This worker handles notifications only. Never intercept dashboard requests.
+self.addEventListener("install", (event) =>
+  event.waitUntil(self.skipWaiting())
+);
+self.addEventListener("activate", (event) =>
+  event.waitUntil(self.clients.claim())
+);
+self.addEventListener("push", (event) => {
+  let data;
+  try {
+    data = event.data?.json();
+  } catch {}
+  const test = data?.type === "test";
+  const counts = [];
+  if (data?.type === "fleet") {
+    if (Number.isInteger(data.alarm) && data.alarm > 0)
+      counts.push("장애·연결 끊김 " + data.alarm + "건");
+    if (Number.isInteger(data.recovered) && data.recovered > 0)
+      counts.push("복구 " + data.recovered + "건");
+  }
+  event.waitUntil(
+    self.registration.showNotification(
+      test ? "관제 알림 · 수신 테스트" : "함정 통합 관제",
+      {
+        body: test
+          ? "이 기기에서 푸시 알림을 받을 수 있습니다."
+          : counts.join(" · ") || "새 관제 알림을 확인하세요.",
+        icon: "/aiship-web.png",
+        lang: "ko",
+        tag: test ? "fleet-test" : "fleet-" + (data?.time ?? Date.now()),
+      }
+    )
+  );
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      const dashboard = windows.find(
+        (client) => new URL(client.url).pathname === "/dashboard"
+      );
+      if (dashboard) {
+        await dashboard.focus();
+        dashboard.postMessage({ type: "open-fleet-alerts" });
+        return;
+      }
+      await self.clients.openWindow("/dashboard#alerts");
+    })()
+  );
+});

@@ -14,6 +14,7 @@ import {
   saveAlerts,
 } from "@/lib/fleet-alerts";
 import { AlertSync, useAlertSync } from "./alert-sync";
+import { PushSettings } from "./push-settings";
 import "./alerts.css";
 
 // Serialize changes across tabs when Web Locks are available. Browser
@@ -165,13 +166,33 @@ export function FleetAlerts({
     return () => clearTimeout(timer);
   }, [latestId, dismissed]);
 
-  function open() {
+  const open = useCallback(() => {
     setClearing(undefined);
     setOpen(true);
     filter(false);
     dismiss(latestId);
-    dialog.current?.showModal();
-  }
+    if (!dialog.current?.open) dialog.current?.showModal();
+  }, [latestId]);
+
+  useEffect(() => {
+    if (location.hash === "#alerts") {
+      history.replaceState(
+        history.state,
+        "",
+        location.pathname + location.search
+      );
+      open();
+    }
+    const receive = (event: MessageEvent) => {
+      if (event.data?.type === "open-fleet-alerts") {
+        open();
+        void sync.run();
+      }
+    };
+    navigator.serviceWorker?.addEventListener("message", receive);
+    return () =>
+      navigator.serviceWorker?.removeEventListener("message", receive);
+  }, [open, sync.run]);
 
   return (
     <>
@@ -247,6 +268,7 @@ export function FleetAlerts({
             sync={sync}
           />
         )}
+        {isOpen && <PushSettings demo={report.mode === "demo"} />}
         <div className="alert-controls">
           <div className="tabs">
             <button aria-pressed={!onlyUnread} onClick={() => filter(false)}>

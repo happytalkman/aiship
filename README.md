@@ -26,6 +26,7 @@ Node.js 22.13 이상에서 `npm run install:ci` 후 `npm run dev`로 개발 서�
 ```sh
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_admin.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_fleet_alerts.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0002_fleet_push.sql
 ```
 
 ## 함정 통합 관제
@@ -40,6 +41,14 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 - 자동 갱신 중에는 약 10초마다 동기화됩니다. 알림 창의 새로고침 버튼으로 즉시 확인할 수 있습니다. 연결된 기기에서는 서버 기록을 사용하며 각 기기의 기존 로컬 기록을 합치지 않습니다. **이 기기 연결 해제**를 누르거나 연결 쿠키가 만료되면 이 브라우저의 로컬 기록으로 돌아갑니다. 비로그인 기기의 연결은 180일간 유효하며, 다른 연결 기기에서 새 코드를 받을 수 있습니다.
 - 실측 자료는 첫 측정값과 새 함정을 비교 기준으로 삼습니다. 서버가 측정값을 수신할 때마다 장애명·함정명·발생 시각과 명시된 복구 시각, 마지막 네트워크 응답의 숫자와 `null` 간 변화를 비교합니다. 대시보드를 닫아도 최근 50건의 변화를 R2에 보관합니다. 시뮬레이션에서는 동기화 시점에 남은 장애 내역만 비교합니다. 실측으로 전환하면 시뮬레이션 기록은 초기화됩니다.
 - 서버는 D1에 그룹별 내역과 확인 상태, 기기 토큰과 코드의 해시를 저장합니다. 비로그인 그룹은 180일 이상 활동이 없으면 다음 코드 발급 시 정리됩니다. 연결하지 않은 브라우저는 기존처럼 `localStorage`에 보관하며, 저장이 제한되면 탭 저장소나 메모리를 사용합니다. 공용 기기에서는 같은 브라우저 프로필을 쓰는 다른 사람도 알림을 볼 수 있습니다.
+
+### 기기별 실시간 푸시 알림
+
+- 수신할 각 브라우저에서 **관제 알림 → 푸시 켜기**를 누르고 알림을 허용하세요. **수신 테스트**를 누르면 약 10초 뒤 이 기기에만 테스트를 보냅니다. 관제 탭을 닫고 알림 센터에서 확인할 수 있습니다. 테스트는 30초 간격으로 요청할 수 있습니다.
+- 실측값을 저장한 직후 새 장애·연결 끊김과 복구 건수를 한 알림으로 묶어 보냅니다. 잠금 화면에 함정명과 장애 상세는 표시하지 않습니다. 알림을 누르면 관제 알림 창이 열립니다. 시뮬레이션 중에는 테스트만 발송합니다.
+- 푸시 구독은 브라우저별로 관리하며 계정 로그아웃이나 기기 연결 해제 후에도 유지됩니다. 공용 기기에서는 **푸시 끄기**로 구독을 해제하세요. 서버는 D1에 구독 주소와 암호화용 구독 정보를 저장하고 해지하거나 푸시 서비스가 만료로 응답하면 삭제합니다.
+- HTTPS와 웹 푸시를 지원하는 환경이 필요합니다. iPhone·iPad에서는 iOS·iPadOS 16.4 이상에서 Safari의 **홈 화면에 추가**로 설치한 앱을 여세요. 브라우저 강제 종료, 절전, 알림 차단, 네트워크 상태에 따라 알림이 늦거나 수신되지 않을 수 있습니다. 전송 대기는 실측 5분, 테스트 1분입니다.
+- 운영 환경에는 P-256 VAPID 키 쌍을 패딩 없는 base64url로 인코딩하여 `PUSH_PUBLIC_KEY`(비압축 공개키)와 `PUSH_PRIVATE_KEY`(개인키)로 등록합니다. 개인키는 서버 비밀 변수로만 관리합니다. 로컬 검증에는 별도 키를 사용합니다. 재배포 시 키를 유지하세요. 키를 교체한 경우 기기별로 구독을 다시 설정합니다.
 
 ### 당직 인수인계
 
