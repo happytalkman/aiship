@@ -101,12 +101,16 @@ export const pushFilters = z
     hours: pushHours.optional(),
     repeatMinutes: minutes,
     escalationMinutes: minutes,
+    escalationLevel: z
+      .union([z.literal(1), z.literal(2), z.literal(3)])
+      .optional(),
     severities: choices(severity, severityLevels.length).optional(),
     ships: choices(z.string().trim().min(1).max(40), 100),
     labels: choices(z.enum(pushLabels), pushLabels.length),
     titles: choices(z.string().trim().min(1).max(80), 100),
   })
   .strict()
+  .refine((f) => !f.escalationLevel || !!f.escalationMinutes)
   .refine(
     (f) =>
       !(f.repeatMinutes || f.escalationMinutes) ||

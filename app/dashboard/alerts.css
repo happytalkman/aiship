@@ -551,3 +551,11 @@ dialog.push-editor {
 .forward-state[data-sent="true"] {
   color: #8bdfcb;
 }
+.push-scroll .stage-rule {
+  margin: 10px 0;
+  color: #b9e8ff;
+  font-weight: 600;
+}
+.forward-state .missing-stage {
+  color: #ffb6ab;
+}

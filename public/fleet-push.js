@@ -24,7 +24,8 @@ self.addEventListener("push", (event) => {
       test
         ? "관제 알림 · 수신 테스트"
         : urgent && data.escalation
-        ? "상위 관리자 전달 · 미확인 긴급 장애"
+        ? (data.escalationLevel ?? 1) +
+          "단계 상위 관리자 전달 · 미확인 긴급 장애"
         : urgent && data.reminder
         ? "미확인 긴급 장애 · 반복 알림"
         : urgent

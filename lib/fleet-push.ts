@@ -72,6 +72,7 @@ export type Notice =
       urgent?: boolean;
       reminder?: boolean;
       escalation?: boolean;
+      escalationLevel?: number;
     })
   | { type: "test" };
 

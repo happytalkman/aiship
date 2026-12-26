@@ -139,7 +139,12 @@ export function PushFilterEditor({
     repeatMinutes:
       canRepeat && !draft.escalationMinutes ? draft.repeatMinutes : undefined,
     escalationMinutes: canRepeat ? draft.escalationMinutes : undefined,
+    escalationLevel:
+      canRepeat && draft.escalationMinutes
+        ? draft.escalationLevel ?? 1
+        : undefined,
   };
+  const level = draft.escalationLevel ?? 1;
   const valid = pushFilters.safeParse(filters).success;
   return (
     <dialog
@@ -184,10 +189,36 @@ export function PushFilterEditor({
             <legend>
               상위 관리자 자동 전달{" "}
               <small>
-                {draft.escalationMinutes ? "이 기기에서 수신" : "꺼짐"}
+                {draft.escalationMinutes ? level + "단계 수신" : "꺼짐"}
               </small>
             </legend>
-            <div className="push-options">
+            <div
+              className="push-options"
+              role="group"
+              aria-label="이 기기의 전달 단계"
+            >
+              {([1, 2, 3] as const).map((n) => (
+                <button
+                  key={n}
+                  aria-pressed={level === n}
+                  onClick={() => edit({ ...draft, escalationLevel: n })}
+                >
+                  {level === n && <Check />}
+                  {n}단계
+                </button>
+              ))}
+            </div>
+            <p className="stage-rule">
+              {level === 1
+                ? "긴급 장애 발생 후"
+                : level - 1 + "단계에 처음 전달된 후"}{" "}
+              관리자가 확인하지 않으면 이 기기로 전달합니다.
+            </p>
+            <div
+              className="push-options"
+              role="group"
+              aria-label="단계별 확인 대기 시간"
+            >
               {[0, ...repeatMinutes].map((minutes) => (
                 <button
                   key={minutes}
@@ -202,8 +233,9 @@ export function PushFilterEditor({
               ))}
             </div>
             <p>
-              상위 관리자가 사용할 기기에서 지정하세요. 긴급 장애·연결 끊김 발생
-              후 관리자가 확인하지 않으면 이 기기에 한 번 전달합니다.
+              각 단계의 수신 기기에서 대기 시간을 선택하세요.{" "}
+              {level > 1 &&
+                "앞 단계에서 같은 장애를 수신해야 다음 단계로 넘어갑니다."}
             </p>
             {draft.escalationMinutes && (
               <p className="push-caution">

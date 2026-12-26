@@ -6,6 +6,10 @@ import {
   readyEscalations,
   escalationDue,
   type EscalationStatus,
+  type StageTimes,
+  escalationStatus,
+  stepHistory,
+  recordStep,
 } from "@/lib/repeat";
 import { activeEvents } from "./reminders";
 import { send } from "./send";
@@ -31,6 +35,19 @@ async function acknowledgements() {
   return new Set(results.map((e) => e.event_id));
 }
 
+async function stageTimes() {
+  const { results } = await env.DB.prepare(stepHistory).all<
+    EventRow & { level: number; sent: number }
+  >();
+  const history = new Map<string, StageTimes>();
+  for (const r of results) {
+    const times = history.get(r.event_id) ?? new Map<number, number>();
+    times.set(r.level, r.sent);
+    history.set(r.event_id, times);
+  }
+  return history;
+}
+
 // Only invoked by authenticated admin sync. Clearing a list or opening a
 // notification is not a duty officer acknowledgement.
 export async function adminEscalations(active: AlertEvent[], ids?: string[]) {
@@ -47,25 +64,28 @@ export async function adminEscalations(active: AlertEvent[], ids?: string[]) {
   }
   const receivers = await supervisors();
   if (!receivers.length) return [];
-  const ack = await acknowledgements();
-  const { results } = await env.DB.prepare(
-    "SELECT DISTINCT event_id FROM fleet_escalation_delivery WHERE sent IS NOT NULL"
-  ).all<EventRow>();
-  const sent = new Set(results.map((e) => e.event_id));
-  const states = new Map<string, EscalationStatus>();
-  for (const row of receivers) {
-    const filters = readFilters(row.filters);
-    for (const e of active) {
-      if (ack.has(e.id)) continue;
-      const due = escalationDue(e, filters, row.supervisor_since);
-      if (due !== null && due < (states.get(e.id)?.due ?? Infinity))
-        states.set(e.id, { id: e.id, due, sent: sent.has(e.id) });
-    }
+  const rules = receivers.map((row) => ({
+    filters: readFilters(row.filters),
+    since: row.supervisor_since,
+  }));
+  const [ack, history] = await Promise.all([acknowledgements(), stageTimes()]);
+  const states: EscalationStatus[] = [];
+  for (const e of active) {
+    if (ack.has(e.id)) continue;
+    const status = escalationStatus(e, rules, history.get(e.id));
+    if (status) states.push(status);
   }
-  return [...states.values()].sort((a, b) => a.due - b.due).slice(0, 50);
+  return states
+    .sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity))
+    .slice(0, 50);
 }
 
-async function forward(row: Receiver, due: string[], now: number) {
+async function forward(
+  row: Receiver,
+  due: string[],
+  now: number,
+  level: number
+) {
   const { results } = await env.DB.prepare(claimEscalations)
     .bind(now, JSON.stringify(due), row.id, row.updated)
     .all<EventRow>();
@@ -85,18 +105,17 @@ async function forward(row: Receiver, due: string[], now: number) {
     recovered: 0,
     urgent: true,
     escalation: true,
+    escalationLevel: level,
   });
   if (status === "sent") {
-    await env.DB.prepare(
-      "UPDATE fleet_escalation_delivery SET sent=? WHERE push_id=? AND claimed=? AND event_id IN (SELECT value FROM json_each(?))"
-    )
-      .bind(
-        Date.now(),
-        row.id,
-        now,
-        JSON.stringify(ready.results.map((r) => r.event_id))
-      )
-      .run();
+    const accepted = Date.now();
+    const delivered = JSON.stringify(ready.results.map((r) => r.event_id));
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE fleet_escalation_delivery SET sent=? WHERE push_id=? AND claimed=? AND event_id IN (SELECT value FROM json_each(?))"
+      ).bind(accepted, row.id, now, delivered),
+      env.DB.prepare(recordStep).bind(level, accepted, delivered),
+    ]);
   } else if (status === "failed")
     console.warn("Supervisor push failed, retry after lease expires");
 }
@@ -112,6 +131,9 @@ export async function dispatchEscalations(now: number) {
     const cutoff = now - 86400000;
     await env.DB.batch([
       env.DB.prepare(
+        "DELETE FROM fleet_escalation_steps WHERE sent<? AND event_id NOT IN (SELECT value FROM json_each(?))"
+      ).bind(cutoff, live),
+      env.DB.prepare(
         "DELETE FROM fleet_escalation_ack WHERE confirmed<? AND event_id NOT IN (SELECT value FROM json_each(?))"
       ).bind(cutoff, live),
       env.DB.prepare(
@@ -120,17 +142,23 @@ export async function dispatchEscalations(now: number) {
     ]);
   }
   if (!events.length || !receivers.length) return;
-  const ack = await acknowledgements();
+  // Freeze the successful levels for this tick, independent of device order.
+  const [ack, history] = await Promise.all([acknowledgements(), stageTimes()]);
   for (const receiver of receivers) {
     const filters = readFilters(receiver.filters);
     const due = events
       .filter(
         (e) =>
           !ack.has(e.id) &&
-          (escalationDue(e, filters, receiver.supervisor_since) ?? Infinity) <=
-            now
+          (escalationDue(
+            e,
+            filters,
+            receiver.supervisor_since,
+            history.get(e.id)
+          ) ?? Infinity) <= now
       )
       .map((e) => e.id);
-    if (due.length) await forward(receiver, due, now);
+    if (due.length)
+      await forward(receiver, due, now, filters.escalationLevel ?? 1);
   }
 }

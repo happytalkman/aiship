@@ -120,11 +120,13 @@ export async function POST(request: Request) {
         `UPDATE fleet_repeat SET due=? WHERE push_id IN (${where})`
       ).bind(now + (filters.repeatMinutes ?? 0) * 60000, hash, json, revision),
       env.DB.prepare(
-        "UPDATE fleet_push SET filters=?,repeat_scope=?,supervisor_since=CASE WHEN ? THEN COALESCE(supervisor_since,?) ELSE NULL END,updated=MAX(updated+1,?) WHERE endpoint_hash=? AND subscription=? AND updated=? RETURNING updated"
+        "UPDATE fleet_push SET filters=?,repeat_scope=?,supervisor_since=CASE WHEN ?=0 THEN NULL WHEN COALESCE(json_extract(filters,'$.escalationLevel'),1)=? THEN COALESCE(supervisor_since,?) ELSE ? END,updated=MAX(updated+1,?) WHERE endpoint_hash=? AND subscription=? AND updated=? RETURNING updated"
       ).bind(
         JSON.stringify(filters),
         profile,
         filters.escalationMinutes ?? 0,
+        filters.escalationLevel ?? 1,
+        now,
         now,
         now,
         hash,

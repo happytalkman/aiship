@@ -360,13 +360,30 @@ export function FleetAlerts({
                     )}
                   </div>
                   {escalation && (
-                    <div className="forward-state" data-sent={escalation.sent}>
-                      {escalation.sent
-                        ? "상위 관리자 전달됨"
-                        : escalation.due <= report.serverTime
-                        ? "상위 관리자 전달 대기"
-                        : kstTime(escalation.due).slice(5) +
-                          " 상위 관리자 전달 예정"}
+                    <div
+                      className="forward-state"
+                      data-sent={!!escalation.sentLevel}
+                    >
+                      {escalation.sentAt !== undefined && (
+                        <div>
+                          {escalation.sentLevel}단계 전달됨 ·{" "}
+                          {kstTime(escalation.sentAt).slice(5)}
+                        </div>
+                      )}
+                      {escalation.due !== undefined && (
+                        <div>
+                          {escalation.nextLevel}단계{" "}
+                          {escalation.due <= report.serverTime
+                            ? "전달 대기"
+                            : "전달 예정 · " + kstTime(escalation.due).slice(5)}
+                        </div>
+                      )}
+                      {escalation.missingLevel && (
+                        <div className="missing-stage">
+                          {escalation.missingLevel}단계 수신 기기 없음 · 자동
+                          전달 중단
+                        </div>
+                      )}
                     </div>
                   )}
                   <p>

@@ -5,6 +5,9 @@ import { readFileSync } from "node:fs";
 import { allPush, pushFilters, readFilters } from "../lib/push-filters.ts";
 import {
   escalationDue,
+  escalationStatus,
+  recordStep,
+  stepHistory,
   claimEscalations,
   readyEscalations,
 } from "../lib/repeat.ts";
@@ -129,6 +132,7 @@ test("동시 점검, 발송 직전 확인, 설정 변경, 전달 성공·재시�
     "0003_fleet_push_filters",
     "0004_fleet_repeat",
     "0005_fleet_escalation",
+    "0006_fleet_escalation_steps",
   ]) {
     db.exec(
       readFileSync(
@@ -174,5 +178,117 @@ test("동시 점검, 발송 직전 확인, 설정 변경, 전달 성공·재시�
       .get().n,
     0
   );
+  db.close();
+});
+
+test("단계 없는 기존 설정은 1단계이고 대기 시간 없는 단계와 잘못된 값은 거부", () => {
+  for (const level of [1, 2, 3]) {
+    const f = { ...filters, escalationLevel: level };
+    assert.deepEqual(readFilters(JSON.stringify(f)), f);
+    assert.deepEqual(planPush([alarm], alarm.observedAt, f, null), []);
+    assert(
+      !pushFilters.safeParse({ ...allPush, escalationLevel: level }).success
+    );
+  }
+  for (const value of [0, -1, 4, 1.1, "2", null])
+    assert(
+      !pushFilters.safeParse({ ...filters, escalationLevel: value }).success
+    );
+  assert.equal(
+    escalationDue(alarm, filters, 0),
+    escalationDue(alarm, { ...filters, escalationLevel: 1 }, 0)
+  );
+});
+
+test("실제 앞 단계 발송 성공부터 대기하며 지연, 실패, 누락 시 건너뛰지 않는다", () => {
+  const two = { ...filters, escalationLevel: 2, escalationMinutes: 10 };
+  const three = { ...filters, escalationLevel: 3, escalationMinutes: 15 };
+  const times = new Map();
+  assert.equal(escalationDue(alarm, two, 0, times), null);
+  times.set(1, 500000);
+  assert.equal(escalationDue(alarm, two, 0, times), 1100000);
+  assert.equal(escalationDue(alarm, three, 0, times), null);
+  assert.equal(escalationDue(alarm, two, 4000, times), null);
+  assert.equal(
+    escalationDue(alarm, { ...two, ships: ["다른 함정"] }, 0, times),
+    null
+  );
+  times.set(2, 1140000);
+  assert.equal(escalationDue(alarm, three, 0, times), 2040000);
+  assert.equal(escalationDue(alarm, filters, 0, times), null);
+  assert.equal(
+    escalationDue(alarm, { ...three, escalationMinutes: 1 }, 0, times),
+    1200000
+  );
+});
+
+test("다음 단계 중 가장 빠른 예정 시각과 수신 기기 누락을 관리자에게 표시", () => {
+  const e = { ...alarm, id: "e" };
+  const rule = (n, minutes) => ({
+    since: 0,
+    filters: { ...filters, escalationLevel: n, escalationMinutes: minutes },
+  });
+  const stages = [rule(3, 10), rule(2, 15), rule(2, 5), rule(1, 5)];
+  assert.equal(escalationStatus(e, stages).nextLevel, 1);
+  assert.equal(escalationStatus(e, [stages[0]]).missingLevel, 1);
+  const times = new Map([[1, 500000]]);
+  assert.equal(escalationStatus(e, [stages[0]], times).missingLevel, 2);
+  assert.deepEqual(escalationStatus(e, stages, times), {
+    id: "e",
+    sentLevel: 1,
+    sentAt: 500000,
+    nextLevel: 2,
+    due: 800000,
+  });
+  times.set(2, 810000);
+  assert.equal(escalationStatus(e, stages, times).nextLevel, 3);
+  times.set(3, 1415000);
+  assert.deepEqual(escalationStatus(e, stages, times), {
+    id: "e",
+    sentLevel: 3,
+    sentAt: 1415000,
+  });
+});
+
+test("기존 전송 이력 호환, 동일 단계의 최초 성공 시각 고정, 구독 해지 후 진행 유지", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec("PRAGMA foreign_keys=ON");
+  for (const file of [
+    "0002_fleet_push",
+    "0003_fleet_push_filters",
+    "0005_fleet_escalation",
+    "0006_fleet_escalation_steps",
+  ]) {
+    db.exec(
+      readFileSync(
+        new URL("../drizzle/" + file + ".sql", import.meta.url),
+        "utf8"
+      )
+    );
+  }
+  db.exec(
+    "INSERT INTO fleet_push(id,endpoint_hash,subscription,updated,supervisor_since) VALUES(1,'d','{}',1,1)"
+  );
+  db.exec(
+    "INSERT INTO fleet_escalation_delivery VALUES(1,'old',2,4),(1,'unconfirmed',5,NULL)"
+  );
+  const history = () =>
+    db
+      .prepare(stepHistory)
+      .all()
+      .map((r) => [r.event_id, r.level, r.sent]);
+  assert.deepEqual(history(), [["old", 1, 4]]);
+  const mark = db.prepare(recordStep);
+  mark.run(1, 8, '["a","b"]');
+  mark.run(1, 11, '["a"]');
+  mark.run(2, 100, '["a"]');
+  db.exec("INSERT INTO fleet_escalation_delivery VALUES(1,'a',1,NULL)");
+  assert.equal(db.prepare(readyEscalations).all(1, 1, 1, '["a"]').length, 0);
+  db.exec("DELETE FROM fleet_push WHERE id=1");
+  assert.deepEqual(history().sort(), [
+    ["a", 1, 8],
+    ["a", 2, 100],
+    ["b", 1, 8],
+  ]);
   db.close();
 });

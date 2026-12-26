@@ -262,7 +262,12 @@ export function PushSettings({
                     filters.severities.length > 1)) &&
                 " · 긴급 24시간"}
               {filters.escalationMinutes &&
-                " · 상위 관리자 수신 · " +
+                " · " +
+                  (filters.escalationLevel ?? 1) +
+                  "단계 관리자 · " +
+                  ((filters.escalationLevel ?? 1) === 1
+                    ? "발생 후 "
+                    : "이전 단계 전달 후 ") +
                   filters.escalationMinutes +
                   "분 미확인 시"}
               {filters.repeatMinutes &&

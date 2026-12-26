@@ -30,24 +30,86 @@ export const acknowledge = `
  DELETE FROM fleet_repeat WHERE event_id IN (SELECT value FROM json_each(?))
  AND push_id IN (SELECT id FROM fleet_push WHERE repeat_scope=? OR id=?)`;
 
-export type EscalationStatus = { id: string; due: number; sent: boolean };
+export type EscalationStatus = {
+  id: string;
+  sentLevel: number;
+  sentAt?: number;
+  nextLevel?: number;
+  due?: number;
+  missingLevel?: number;
+};
+export type StageTimes = Map<number, number>;
+export type Supervisor = { filters: PushFilters; since: number };
 
-// Registration is compared to first server detection. The deadline instead
-// starts at the occurrence (or the escalation to critical) in telemetry.
+function eligible(e: AlertEvent, filters: PushFilters, since: number) {
+  return (
+    !!filters.escalationMinutes &&
+    e.detectedAt !== undefined &&
+    e.detectedAt >= since &&
+    matchesCritical(e, filters)
+  );
+}
+
+// A missing level is a hard stop. Queue delays and failed attempts must never
+// consume the next supervisor's time to acknowledge the incident.
 export function escalationDue(
   e: AlertEvent,
   filters: PushFilters,
-  since: number
+  since: number,
+  times?: StageTimes
 ) {
-  if (
-    !filters.escalationMinutes ||
-    e.detectedAt === undefined ||
-    e.detectedAt < since ||
-    !matchesCritical(e, filters)
-  )
-    return null;
-  return e.time + filters.escalationMinutes * 60000;
+  if (!eligible(e, filters, since)) return null;
+  const level = filters.escalationLevel ?? 1;
+  if (times && [...times.keys()].some((l) => l > level)) return null;
+  const anchor = level === 1 ? e.time : times?.get(level - 1);
+  return anchor === undefined
+    ? null
+    : anchor + filters.escalationMinutes! * 60000;
 }
+
+export function escalationStatus(
+  e: AlertEvent,
+  supervisors: Supervisor[],
+  times?: StageTimes
+): EscalationStatus | undefined {
+  const sentLevel = times ? Math.max(0, ...times.keys()) : 0;
+  const status: EscalationStatus = {
+    id: e.id,
+    sentLevel,
+    sentAt: times?.get(sentLevel),
+  };
+  let later = false;
+  for (const { filters, since } of supervisors) {
+    const level = filters.escalationLevel ?? 1;
+    if (level <= sentLevel || !eligible(e, filters, since)) continue;
+    if (level > sentLevel + 1) {
+      later = true;
+      continue;
+    }
+    const due = escalationDue(e, filters, since, times);
+    if (due !== null && due < (status.due ?? Infinity)) {
+      status.nextLevel = level;
+      status.due = due;
+    }
+  }
+  if (later && !status.nextLevel) status.missingLevel = sentLevel + 1;
+  return sentLevel || later || status.nextLevel ? status : undefined;
+}
+
+// Keep the first provider acceptance per incident and level independently
+// of browser subscriptions. Legacy receipts predate the level selector.
+export const stepHistory = `
+ SELECT event_id,level,sent FROM fleet_escalation_steps
+ UNION ALL
+ SELECT d.event_id,1,MIN(d.sent) FROM fleet_escalation_delivery d
+ WHERE d.sent IS NOT NULL AND NOT EXISTS (
+   SELECT 1 FROM fleet_escalation_steps s WHERE s.event_id=d.event_id
+ )
+ GROUP BY d.event_id`;
+export const recordStep = `
+ INSERT INTO fleet_escalation_steps(event_id,level,sent)
+ SELECT value,?,? FROM json_each(?) WHERE true
+ ON CONFLICT(event_id,level) DO UPDATE SET sent=MIN(sent,excluded.sent)`;
 
 // Check subscription revision and authenticated acknowledgement in the same
 // statement as the lease. A crashed dispatcher can retry after two minutes.
@@ -65,4 +127,6 @@ export const readyEscalations = `
  WHERE p.id=? AND p.updated=? AND p.supervisor_since IS NOT NULL
  AND d.claimed=? AND d.sent IS NULL
  AND d.event_id IN (SELECT value FROM json_each(?))
- AND NOT EXISTS(SELECT 1 FROM fleet_escalation_ack a WHERE a.event_id=d.event_id)`;
+ AND NOT EXISTS(SELECT 1 FROM fleet_escalation_ack a WHERE a.event_id=d.event_id)
+ AND NOT EXISTS(SELECT 1 FROM fleet_escalation_steps s WHERE s.event_id=d.event_id
+ AND s.level>COALESCE(json_extract(p.filters,'$.escalationLevel'),1))`;
