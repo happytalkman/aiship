@@ -1,5 +1,10 @@
 import { env } from "cloudflare:workers";
-import { pushDeadline, readFilters } from "@/lib/push-filters";
+import { matchesReminder } from "@/lib/repeat";
+import {
+  pushDeadline,
+  readFilters,
+  type PushFilters,
+} from "@/lib/push-filters";
 import type { AlertEvent } from "@/lib/fleet-alerts";
 import { deliver, planPush, type Notice } from "@/lib/fleet-push";
 
@@ -15,7 +20,7 @@ export function pushKeys() {
 }
 type Device = { id: number; subscription: string; updated: number };
 
-async function send(row: Device, notice: Notice, deadline?: number) {
+export async function send(row: Device, notice: Notice, deadline?: number) {
   const keys = pushKeys();
   if (!keys) return "failed";
   const status = await deliver(
@@ -49,12 +54,35 @@ export async function sendTest(hash: string, at: number) {
     .run();
 }
 
+async function enqueue(
+  id: number,
+  updated: number,
+  events: AlertEvent[],
+  filters: PushFilters,
+  now: number
+) {
+  if (!filters.repeatMinutes) return;
+  const ids = events
+    .filter((e) => matchesReminder(e, filters))
+    .map((e) => e.id);
+  if (!ids.length) return;
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO fleet_repeat(push_id,event_id,due)
+    SELECT fleet_push.id,value,? FROM fleet_push CROSS JOIN json_each(?) AS events
+    WHERE fleet_push.id=? AND updated=?`
+  )
+    .bind(now + filters.repeatMinutes * 60000, JSON.stringify(ids), id, updated)
+    .run();
+}
+
 export async function broadcast(
   events: AlertEvent[],
   time: number,
-  cutoff: number
+  cutoff: number,
+  urgent: AlertEvent[]
 ) {
   if (!pushKeys()) return;
+  const fresh = urgent.filter((e) => e.observedAt === time);
   let cursor = 0;
   let failed = 0;
   for (;;) {
@@ -71,6 +99,13 @@ export async function broadcast(
           // Delayed telemetry can have a much older measurement timestamp.
           const deadline = pushDeadline(filters.hours, cutoff);
           let failed = false;
+          if (filters.repeatMinutes) {
+            try {
+              await enqueue(row.id, row.updated, fresh, filters, cutoff);
+            } catch {
+              failed = true;
+            } // Still attempt the immediate alert.
+          }
           for (const job of planPush(events, time, filters, deadline)) {
             const status = await send(row, job.notice, job.deadline);
             if (status === "expired") return status;

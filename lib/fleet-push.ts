@@ -68,7 +68,10 @@ export function pushSummary(
   };
 }
 export type Notice =
-  | (NonNullable<ReturnType<typeof pushSummary>> & { urgent?: boolean })
+  | (NonNullable<ReturnType<typeof pushSummary>> & {
+      urgent?: boolean;
+      reminder?: boolean;
+    })
   | { type: "test" };
 
 // Split before aggregation: a single urgent incident must never wake the

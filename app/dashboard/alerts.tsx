@@ -128,7 +128,15 @@ export function FleetAlerts({
   const [dismissed, dismiss] = useState(local.items[0]?.id ?? "");
   const sync = useAlertSync(report, admin, local, dismiss);
   const { remote, busy } = sync;
-  const items = remote?.items ?? (remote || sync.error ? local.items : []);
+  const alertItems = remote?.items ?? (remote || sync.error ? local.items : []);
+  const waiting = new Set(remote?.repeating);
+  const pending = (report.activeUrgent ?? []).filter((e) => waiting.has(e.id));
+  // Keep pending alarms reachable even after the 50-item journal rolls over.
+  const idsPending = new Set(pending.map((e) => e.id));
+  const items = [
+    ...pending,
+    ...alertItems.filter((e) => !idsPending.has(e.id)),
+  ].slice(0, alertLimit);
   const disabled = busy || !remote;
   const scope =
     remote?.kind === "admin"
@@ -143,6 +151,16 @@ export function FleetAlerts({
   async function apply(change: AlertChange) {
     if (!remote) return false;
     if (remote.kind) return sync.run(change);
+    if (
+      report.mode === "telemetry" &&
+      change.ids.some(
+        (id) =>
+          waiting.has(id) ||
+          alertItems.some((e) => e.id === id && e.severity === "긴급")
+      ) &&
+      !(await sync.run(change))
+    )
+      return false;
     const ids = new Set(change.ids);
     commit((prev) => ({
       ...prev,
@@ -325,30 +343,47 @@ export function FleetAlerts({
                     <time dateTime={new Date(item.time).toISOString()}>
                       {kstTime(item.time).slice(5)}
                     </time>
-                    {!item.read && <span>미확인</span>}
+                    {!item.read && (
+                      <span>
+                        {idsPending.has(item.id) ? "반복 중" : "미확인"}
+                      </span>
+                    )}
                   </div>
                   <p>
                     {item.ship} · {item.detail}
                   </p>
                 </div>
-                <button
-                  className="filter"
-                  aria-label={present ? item.ship + " 함정 보기" : undefined}
-                  disabled={disabled || (!present && item.read)}
-                  onClick={async () => {
-                    if (
-                      !item.read &&
-                      !(await apply({ action: "read", ids: [item.id] }))
-                    )
-                      return;
-                    if (present) {
-                      dialog.current?.close();
-                      choose(item.ship);
-                    }
-                  }}
-                >
-                  {present ? "함정 보기" : item.read ? "확인됨" : "확인"}
-                </button>
+                <div className="alert-row-actions">
+                  {idsPending.has(item.id) && (
+                    <button
+                      className="filter"
+                      disabled={disabled}
+                      onClick={() =>
+                        void apply({ action: "read", ids: [item.id] })
+                      }
+                    >
+                      확인
+                    </button>
+                  )}
+                  <button
+                    className="filter"
+                    aria-label={present ? item.ship + " 함정 보기" : undefined}
+                    disabled={disabled || (!present && item.read)}
+                    onClick={async () => {
+                      if (
+                        !item.read &&
+                        !(await apply({ action: "read", ids: [item.id] }))
+                      )
+                        return;
+                      if (present) {
+                        dialog.current?.close();
+                        choose(item.ship);
+                      }
+                    }}
+                  >
+                    {present ? "함정 보기" : item.read ? "확인됨" : "확인"}
+                  </button>
+                </div>
               </div>
             );
           })}

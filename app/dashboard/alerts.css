@@ -536,3 +536,9 @@ dialog.push-editor {
   background: #443422;
   color: #ffd38a;
 }
+.alert-row .alert-row-actions {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

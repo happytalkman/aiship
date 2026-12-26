@@ -7,6 +7,7 @@ type Snapshot = {
   scope: string;
   kind?: "admin" | "linked";
   items?: FleetAlert[];
+  repeating?: string[];
 };
 type Command =
   | AlertChange
@@ -45,6 +46,14 @@ export function useAlertSync(
         const { items, mode, measuredAt } = cache.current;
         const bootstrap =
           (!prev && admin) || (command.action === "issue" && !prev?.kind);
+        const subscription =
+          typeof Notification !== "undefined" &&
+          Notification.permission === "granted"
+            ? await navigator.serviceWorker
+                ?.getRegistration("/dashboard")
+                .then((worker) => worker?.pushManager?.getSubscription())
+                .catch(() => undefined)
+            : undefined;
         const response = await fetch("/api/alerts", {
           method: "POST",
           cache: "no-store",
@@ -52,6 +61,7 @@ export function useAlertSync(
           signal: controller.signal,
           body: JSON.stringify({
             ...command,
+            subscription: subscription ?? undefined,
             mode,
             scope: prev?.scope,
             initial: bootstrap ? { mode, items, measuredAt } : undefined,
@@ -75,6 +85,7 @@ export function useAlertSync(
           scope: result.scope,
           kind: result.kind,
           items: result.items,
+          repeating: result.repeating,
         };
         snapshot.current = next;
         update(next);

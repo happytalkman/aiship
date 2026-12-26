@@ -90,15 +90,28 @@ export function pushDeadline(windows: PushWindow[] | undefined, now: number) {
   return limit;
 }
 
+export const repeatMinutes = [1, 5, 10, 15, 30, 60] as const;
 export const pushFilters = z
   .object({
     hours: pushHours.optional(),
+    repeatMinutes: z
+      .number()
+      .int()
+      .refine((n) => repeatMinutes.some((m) => m === n))
+      .optional(),
     severities: choices(severity, severityLevels.length).optional(),
     ships: choices(z.string().trim().min(1).max(40), 100),
     labels: choices(z.enum(pushLabels), pushLabels.length),
     titles: choices(z.string().trim().min(1).max(80), 100),
   })
-  .strict();
+  .strict()
+  .refine(
+    (f) =>
+      !f.repeatMinutes ||
+      ((!f.severities || f.severities.includes("긴급")) &&
+        (!f.labels ||
+          f.labels.some((l) => l === "장애 발생" || l === "연결 끊김")))
+  );
 
 export type PushFilters = z.infer<typeof pushFilters>;
 export const allPush: PushFilters = { ships: null, labels: null, titles: null };

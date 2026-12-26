@@ -8,6 +8,7 @@ import {
   allPush,
   pushFilters,
   pushLabels,
+  repeatMinutes,
   type PushFilters,
 } from "@/lib/push-filters";
 
@@ -126,7 +127,15 @@ export function PushFilterEditor({
   const incidents =
     draft.labels === null ||
     draft.labels.some((label) => label.startsWith("장애"));
-  const filters = incidents ? draft : { ...draft, titles: null };
+  const canRepeat =
+    (!draft.severities || draft.severities.includes("긴급")) &&
+    (!draft.labels ||
+      draft.labels.some((l) => l === "장애 발생" || l === "연결 끊김"));
+  const filters = {
+    ...draft,
+    titles: incidents ? draft.titles : null,
+    repeatMinutes: canRepeat ? draft.repeatMinutes : undefined,
+  };
   const valid = pushFilters.safeParse(filters).success;
   return (
     <dialog
@@ -165,6 +174,36 @@ export function PushFilterEditor({
           <p>
             긴급 알림은 받지 않습니다. 선택한 심각도에 수신 시간을 적용합니다.
           </p>
+        )}
+        {canRepeat && (
+          <fieldset>
+            <legend>
+              긴급 반복 알림{" "}
+              <small>
+                {draft.repeatMinutes
+                  ? draft.repeatMinutes + "분 간격"
+                  : "최초 1회"}
+              </small>
+            </legend>
+            <div className="push-options">
+              {[0, ...repeatMinutes].map((minutes) => (
+                <button
+                  key={minutes}
+                  aria-pressed={(draft.repeatMinutes ?? 0) === minutes}
+                  onClick={() =>
+                    edit({ ...draft, repeatMinutes: minutes || undefined })
+                  }
+                >
+                  {(draft.repeatMinutes ?? 0) === minutes && <Check />}
+                  {minutes ? minutes + "분" : "반복 안 함"}
+                </button>
+              ))}
+            </div>
+            <p>
+              새 긴급 장애와 연결 끊김을 확인할 때까지 반복합니다. 복구되거나
+              심각도가 낮아지면 중단합니다.
+            </p>
+          </fieldset>
         )}
         <PushHoursEditor
           hours={draft.hours}

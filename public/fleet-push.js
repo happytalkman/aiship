@@ -23,6 +23,8 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(
       test
         ? "관제 알림 · 수신 테스트"
+        : urgent && data.reminder
+        ? "미확인 긴급 장애 · 반복 알림"
         : urgent
         ? data.alarm > 0
           ? "긴급 · 함정 통합 관제"
@@ -34,8 +36,11 @@ self.addEventListener("push", (event) => {
           : counts.join(" · ") || "새 관제 알림을 확인하세요.",
         icon: "/aiship-web.png",
         lang: "ko",
+        renotify: urgent && data.reminder === true,
         tag: test
           ? "fleet-test"
+          : urgent && data.reminder
+          ? "fleet-reminder"
           : (urgent ? "fleet-urgent-" : "fleet-") + (data?.time ?? Date.now()),
       }
     )

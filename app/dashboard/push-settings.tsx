@@ -259,6 +259,8 @@ export function PushSettings({
                   (filters.severities.includes("긴급") &&
                     filters.severities.length > 1)) &&
                 " · 긴급 24시간"}
+              {filters.repeatMinutes &&
+                " · 확인까지 " + filters.repeatMinutes + "분마다 반복"}
             </span>
           </span>
           <button

@@ -1,7 +1,13 @@
+import {
+  cookie,
+  alertProfile,
+  subscriptionSchema,
+  syncRepeats,
+} from "./profile";
 import { env } from "cloudflare:workers";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { currentAdmin, digest, sameSite } from "../access";
+import { digest, sameSite } from "../access";
 import { simulation } from "../fleet/demo";
 import {
   alertHistory,
@@ -13,7 +19,7 @@ import {
 } from "@/lib/fleet-alerts";
 
 export const dynamic = "force-dynamic";
-const cookie = "__Host-aiship-alerts";
+
 const day = 86400000;
 const lifetime = 180 * day;
 const linkDuration = 5 * 60000;
@@ -23,6 +29,7 @@ const input = z
     mode: z.enum(["demo", "telemetry"]),
     scope: z.string().max(64).optional(),
     initial: alertHistory.optional(),
+    subscription: subscriptionSchema.optional(),
   })
   .and(
     z.discriminatedUnion("action", [
@@ -92,22 +99,8 @@ export async function POST(request: Request) {
   if (!parsed.success) return fail("요청 내용이나 연결 코드를 확인해 주세요.");
   const body = parsed.data;
   const now = Date.now();
-  const admin = await currentAdmin(request);
-  const token = request.headers
-    .get("cookie")
-    ?.split(/;\s*/)
-    .find((s) => s.startsWith(cookie + "="))
-    ?.slice(cookie.length + 1);
-  const device = token && /^[0-9a-f]{64}$/.test(token) ? digest(token) : null;
-  let id = admin
-    ? "admin"
-    : device
-    ? await env.DB.prepare(
-        "SELECT profile FROM fleet_alert_devices WHERE token_hash=? AND expires>? AND profile!='admin'"
-      )
-        .bind(device, now)
-        .first<string>("profile")
-    : null;
+  const { admin, device, profile } = await alertProfile(request, now);
+  let id = profile;
   const { action, mode } = body;
   const scope = id ? digest(id) : "local";
   if (action !== "sync" && scope !== body.scope) return conflict();
@@ -123,9 +116,15 @@ export async function POST(request: Request) {
           "UPDATE fleet_alert_profiles SET code_hash=NULL,code_until=NULL WHERE id=?"
         ).bind(id),
       ]);
+    await syncRepeats(null, body.subscription);
     return reply({ scope: "local" }, 200, "");
   }
-  if (action === "sync" && !id) return reply({ scope: "local" });
+  const ids =
+    body.action === "read" || body.action === "clear" ? body.ids : undefined;
+  if (!id && (action === "sync" || ids)) {
+    const repeating = await syncRepeats(null, body.subscription, ids);
+    return reply({ scope: "local", repeating });
+  }
   if (action === "issue" && !(await allowIssue(request, now)))
     return fail("코드 발급이 많습니다. 5분 후 다시 시도해 주세요.", 429);
   const fresh = action === "issue" && !id;
@@ -231,6 +230,7 @@ export async function POST(request: Request) {
         .run();
     return reply(
       {
+        repeating: await syncRepeats(id, body.subscription, ids),
         scope: digest(id),
         kind: admin ? "admin" : "linked",
         items: history.items,

@@ -3,7 +3,9 @@ import { env, waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 import { digest, sameSite } from "../../access";
 import { pushFilters, readFilters, allPush } from "@/lib/push-filters";
-import { providerEndpoint } from "@/lib/fleet-push";
+import { subscriptionSchema, alertProfile } from "../profile";
+import { activeEvents } from "./reminders";
+import { matchesReminder } from "@/lib/repeat";
 import { pushKeys, sendTest } from "./send";
 
 export const dynamic = "force-dynamic";
@@ -26,14 +28,7 @@ const input = z.object({
   action: z.enum(["enable", "configure", "disable", "status", "test"]),
   filters: pushFilters.optional(),
   revision: z.number().int().positive().optional(),
-  subscription: z.object({
-    endpoint: z.string().max(2048).refine(providerEndpoint),
-    expirationTime: z.number().nullable().default(null),
-    keys: z.object({
-      auth: z.string().regex(/^[\w-]{22}$/),
-      p256dh: z.string().regex(/^[\w-]{87}$/),
-    }),
-  }),
+  subscription: subscriptionSchema,
 });
 
 async function reserve(request: Request, now: number) {
@@ -93,13 +88,32 @@ export async function POST(request: Request) {
   if (!(await reserve(request, now)))
     return fail("요청이 많습니다. 잠시 후 다시 시도해 주세요.", 429);
   const { filters, revision } = parsed.data;
+  const profile = filters?.repeatMinutes
+    ? (await alertProfile(request, now)).profile
+    : null;
   if (action === "configure") {
     if (!filters || !revision) return fail("수신 조건을 확인해 주세요.", 400);
-    const row = await env.DB.prepare(
-      "UPDATE fleet_push SET filters=?,updated=MAX(updated+1,?) WHERE endpoint_hash=? AND subscription=? AND updated=? RETURNING updated"
-    )
-      .bind(JSON.stringify(filters), now, hash, json, revision)
-      .first<{ updated: number }>();
+    const keep = filters.repeatMinutes
+      ? (await activeEvents())
+          .filter((e) => matchesReminder(e, filters))
+          .map((e) => e.id)
+      : [];
+    // Restrict every statement to the old revision. A stale edit cannot reset
+    // another tab's schedule or resurrect an acknowledgement.
+    const where =
+      "SELECT id FROM fleet_push WHERE endpoint_hash=? AND subscription=? AND updated=?";
+    const result = await env.DB.batch<{ updated: number }>([
+      env.DB.prepare(
+        `DELETE FROM fleet_repeat WHERE push_id IN (${where}) AND event_id NOT IN (SELECT value FROM json_each(?))`
+      ).bind(hash, json, revision, JSON.stringify(keep)),
+      env.DB.prepare(
+        `UPDATE fleet_repeat SET due=? WHERE push_id IN (${where})`
+      ).bind(now + (filters.repeatMinutes ?? 0) * 60000, hash, json, revision),
+      env.DB.prepare(
+        "UPDATE fleet_push SET filters=?,repeat_scope=?,updated=MAX(updated+1,?) WHERE endpoint_hash=? AND subscription=? AND updated=? RETURNING updated"
+      ).bind(JSON.stringify(filters), profile, now, hash, json, revision),
+    ]);
+    const row = result[2].results[0];
     return row
       ? reply({ enabled: true, filters, revision: row.updated })
       : fail("구독 설정이 변경됐습니다. 알림 창을 다시 열어 주세요.", 409);
@@ -119,9 +133,9 @@ export async function POST(request: Request) {
       return fail("구독 키가 올바르지 않습니다.", 400);
     }
     await env.DB.prepare(
-      "INSERT OR IGNORE INTO fleet_push(endpoint_hash,subscription,updated,filters) VALUES (?,?,?,?)"
+      "INSERT OR IGNORE INTO fleet_push(endpoint_hash,subscription,updated,filters,repeat_scope) VALUES (?,?,?,?,?)"
     )
-      .bind(hash, json, now, JSON.stringify(filters ?? allPush))
+      .bind(hash, json, now, JSON.stringify(filters ?? allPush), profile)
       .run();
     const match = await env.DB.prepare(
       "SELECT updated,filters FROM fleet_push WHERE endpoint_hash=? AND subscription=?"

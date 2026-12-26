@@ -21,6 +21,7 @@ export async function GET() {
         mode: "telemetry",
         fleet: { measuredAt: snapshot.measuredAt, vessels: snapshot.vessels },
         serverTime,
+        activeUrgent: snapshot.activeUrgent,
       }
     : { mode: "demo", fleet: simulation(serverTime), serverTime };
   return Response.json(report, {
@@ -71,7 +72,7 @@ export const PUT = adminOnly(async (request: Request) => {
   });
   if (saved && incoming.length)
     waitUntil(
-      broadcast(incoming, time, Date.now()).catch(() =>
+      broadcast(incoming, time, Date.now(), snapshot.activeUrgent).catch(() =>
         console.warn("Fleet push dispatch failed")
       )
     );

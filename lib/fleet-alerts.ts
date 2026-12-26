@@ -250,6 +250,17 @@ export function updateAlerts(
     }
   }
 
+  if (report.activeUrgent) {
+    const canonical = new Map(report.activeUrgent.map((e) => [issueKey(e), e]));
+    for (const [id, event] of [...added]) {
+      if (event.severity !== "긴급" || event.label.endsWith("복구")) continue;
+      const current = canonical.get(issueKey(event));
+      if (current) {
+        added.delete(id);
+        added.set(current.id, current);
+      }
+    }
+  }
   const priorItems = priorLog?.items ?? [];
   if (!added.size) return { ...baseline, items: priorItems };
   const existing = new Set(priorItems.map((item) => item.id));
@@ -276,7 +287,40 @@ export function markRead(log: AlertLog, id?: string): AlertLog {
 // Record when a change was observed, since a late resolution may carry an
 // earlier incident timestamp than the last measurement a device has seen.
 export type AlertEvent = FleetAlert & { observedAt: number };
-export type FleetSnapshot = Report["fleet"] & { alertEvents?: AlertEvent[] };
+export type FleetSnapshot = Report["fleet"] & {
+  alertEvents?: AlertEvent[];
+  activeUrgent?: AlertEvent[];
+};
+
+// An outage keeps its server ID even if the browser missed the first packet.
+function issueKey(event: FleetAlert) {
+  return JSON.stringify([
+    event.ship,
+    event.label,
+    event.label === "연결 끊김" ? null : JSON.parse(event.id)[2],
+  ]);
+}
+function activeEmergencies(
+  fleet: Report["fleet"],
+  prior: AlertEvent[],
+  incoming: AlertEvent[]
+) {
+  const active = new Set<string>();
+  for (const v of fleet.vessels) {
+    if (v.networkSeverity === "긴급" && v.rttMs.at(-1) === null)
+      active.add(JSON.stringify([v.name, "연결 끊김", null]));
+    for (const i of v.incidents)
+      if (i.severity === "긴급" && !i.resolvedAt)
+        active.add(JSON.stringify([v.name, "장애 발생", incidentKey(i)]));
+  }
+  const live = new Map<string, AlertEvent>();
+  for (const e of [...prior, ...incoming]) {
+    if (e.severity !== "긴급" || e.label.endsWith("복구")) continue;
+    const key = issueKey(e);
+    if (active.has(key)) live.set(key, e);
+  }
+  return [...live.values()];
+}
 
 export function recordMeasurement(
   previous: FleetSnapshot | undefined,
@@ -304,6 +348,11 @@ export function prepareMeasurement(
     snapshot: {
       ...report.fleet,
       alertEvents: [...incoming, ...events].slice(0, alertLimit),
+      activeUrgent: activeEmergencies(
+        report.fleet,
+        previous?.activeUrgent ?? [],
+        incoming
+      ),
     },
     incoming,
   };

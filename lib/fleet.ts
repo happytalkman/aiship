@@ -65,6 +65,7 @@ export type Report = {
   mode: "demo" | "telemetry";
   fleet: Fleet;
   serverTime: number;
+  activeUrgent?: import("./fleet-alerts").AlertEvent[];
 };
 export const fleetLimit = 1024 * 1024;
 export const futureTolerance = 5000;
