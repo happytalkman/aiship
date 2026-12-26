@@ -47,33 +47,71 @@ const savedLog = z
 export type AlertLog = z.infer<typeof savedLog>;
 export type FleetAlert = AlertLog["items"][number];
 
-// Browsers can deny access to sessionStorage itself, not just its methods.
-export function restoreAlerts(report: Report): AlertLog {
+export type AlertStorage = "browser" | "tab" | "memory";
+
+// Accessing a storage object can itself throw when browser storage is blocked.
+function readLog(area: "localStorage" | "sessionStorage") {
   try {
-    const raw = window.sessionStorage.getItem(alertStorageKey);
-    if (raw) {
-      const result = savedLog.safeParse(JSON.parse(raw));
-      if (
-        result.success &&
-        result.data.mode === report.mode &&
-        result.data.measuredAt <=
-          Math.max(report.serverTime, Date.parse(report.fleet.measuredAt))
-      )
-        return result.data;
+    const raw = window[area].getItem(alertStorageKey);
+    if (!raw) return;
+    const value = JSON.parse(raw);
+    const parsed = savedLog.safeParse(value);
+    if (parsed.success) {
+      return {
+        log: parsed.data,
+        savedAt: Number.isSafeInteger(value.savedAt) ? value.savedAt : 0,
+      };
     }
   } catch {
-    // Missing or unreadable state starts a fresh comparison on this tab.
+    // Try the other store if this one is unavailable or malformed.
   }
+}
+
+export function storedAlerts() {
+  const browser = readLog("localStorage");
+  const tab = readLog("sessionStorage");
+  // Legacy tab records have no savedAt. Never let an older tab undo a clear.
+  if (
+    tab &&
+    (!browser || (tab.savedAt > 0 && tab.savedAt >= browser.savedAt))
+  ) {
+    return { log: tab.log, storage: "tab" as const };
+  }
+  if (browser)
+    return { log: browser.log, storage: "browser" as const, hasLegacy: !!tab };
+}
+
+export function restoreAlerts(report: Report): AlertLog {
+  const previous = storedAlerts()?.log;
+  if (
+    previous &&
+    previous.mode === report.mode &&
+    previous.measuredAt <=
+      Math.max(report.serverTime, Date.parse(report.fleet.measuredAt))
+  )
+    return previous;
   return updateAlerts(undefined, report);
 }
 
-export function saveAlerts(log: AlertLog) {
+export function saveAlerts(log: AlertLog): AlertStorage {
+  const raw = JSON.stringify({ ...log, savedAt: Date.now() });
   try {
-    window.sessionStorage.setItem(alertStorageKey, JSON.stringify(log));
-    return true;
+    window.localStorage.setItem(alertStorageKey, raw);
   } catch {
-    return false;
+    try {
+      window.sessionStorage.setItem(alertStorageKey, raw);
+      return "tab";
+    } catch {
+      return "memory";
+    }
   }
+  // Migrate the previous release's tab history only after the write succeeded.
+  try {
+    window.sessionStorage.removeItem(alertStorageKey);
+  } catch {
+    // Persistent storage is still available.
+  }
+  return "browser";
 }
 
 type Incident = Vessel["incidents"][number];

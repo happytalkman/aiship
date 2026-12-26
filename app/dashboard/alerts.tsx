@@ -1,15 +1,114 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, CheckCheck, CircleAlert, CircleCheck, X } from "lucide-react";
 import type { Report } from "@/lib/fleet";
 import { kstTime } from "@/lib/incidents";
 import {
   alertLimit,
+  alertStorageKey,
+  storedAlerts,
+  type AlertLog,
+  type AlertStorage,
   markRead,
   updateAlerts,
   restoreAlerts,
   saveAlerts,
 } from "@/lib/fleet-alerts";
 import "./alerts.css";
+
+// Serialize changes across tabs when Web Locks are available. Browser
+// storage policies can also deny access to the lock manager.
+async function withAlertLock(run: () => void) {
+  let started = false;
+  try {
+    if (navigator.locks) {
+      await navigator.locks.request(alertStorageKey, () => {
+        started = true;
+        run();
+      });
+      return;
+    }
+  } catch (error) {
+    if (started) throw error;
+  }
+  run();
+}
+
+function useAlertHistory(report: Report) {
+  const [state, show] = useState<{ log: AlertLog; storage: AlertStorage }>(
+    () => ({
+      log: restoreAlerts(report),
+      storage: "browser",
+    })
+  );
+  const current = useRef(state);
+  const active = useRef(true);
+
+  useEffect(() => {
+    active.current = true;
+    function sync(event: StorageEvent | PageTransitionEvent) {
+      if ("key" in event) {
+        if (event.key !== alertStorageKey && event.key !== null) return;
+      } else if (!event.persisted || current.current.storage === "memory")
+        return;
+      const saved = storedAlerts();
+      const { log, storage } = current.current;
+      if (saved && saved.log.mode !== log.mode) return;
+      current.current = saved ?? { log: { ...log, items: [] }, storage };
+      show(current.current);
+    }
+    window.addEventListener("storage", sync);
+    window.addEventListener("pageshow", sync);
+    return () => {
+      active.current = false;
+      window.removeEventListener("storage", sync);
+      window.removeEventListener("pageshow", sync);
+    };
+  }, []);
+
+  const commit = useCallback(
+    (change: (prev: AlertLog) => AlertLog, incoming?: Report) => {
+      void withAlertLock(() => {
+        if (!active.current) return;
+        const { log, storage } = current.current;
+        // Retry unsaved changes from memory before trusting stale disk data.
+        const saved = storage === "memory" ? undefined : storedAlerts();
+        if (!incoming && saved && saved.log.mode !== log.mode) return;
+        const newest = incoming
+          ? Math.max(
+              incoming.serverTime,
+              Date.parse(incoming.fleet.measuredAt),
+              log.measuredAt,
+              Date.now()
+            )
+          : Infinity;
+        const base =
+          saved &&
+          saved.log.mode === log.mode &&
+          saved.log.measuredAt >= log.measuredAt &&
+          saved.log.measuredAt <= newest
+            ? saved.log
+            : log;
+        const next = change(base);
+        const persisted =
+          saved?.storage === "browser" &&
+          next === saved.log &&
+          !saved.hasLegacy;
+        current.current = {
+          log: next,
+          storage: persisted ? "browser" : saveAlerts(next),
+        };
+        show(current.current);
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    commit((prev) => updateAlerts(prev, report), report);
+  }, [report, commit]);
+
+  return { ...state, commit };
+}
 
 export function FleetAlerts({
   report,
@@ -18,8 +117,7 @@ export function FleetAlerts({
   report: Report;
   choose: (ship: string) => void;
 }) {
-  const [log, setLog] = useState(() => restoreAlerts(report));
-  const [saved, setSaved] = useState(true);
+  const { log, storage, commit } = useAlertHistory(report);
   const [clearing, setClearing] = useState<Set<string>>();
   const [isOpen, setOpen] = useState(false);
   const [onlyUnread, filter] = useState(false);
@@ -29,14 +127,6 @@ export function FleetAlerts({
   const latestId = latest?.id;
   const unread = log.items.filter((item) => !item.read);
   const shown = onlyUnread ? unread : log.items;
-  useEffect(() => {
-    setLog((previous) => updateAlerts(previous, report));
-  }, [report]);
-
-  useEffect(() => {
-    setSaved(saveAlerts(log));
-  }, [log]);
-
   useEffect(() => {
     if (!latestId || latestId === dismissed) return;
     const timer = setTimeout(() => dismiss(latestId), 9000);
@@ -130,7 +220,7 @@ export function FleetAlerts({
           <button
             className="filter"
             disabled={!unread.length}
-            onClick={() => setLog((prev) => markRead(prev))}
+            onClick={() => commit((prev) => markRead(prev))}
           >
             <CheckCheck />
             모두 확인
@@ -174,7 +264,7 @@ export function FleetAlerts({
                   aria-label={present ? item.ship + " 함정 보기" : undefined}
                   disabled={!present && item.read}
                   onClick={() => {
-                    setLog((prev) => markRead(prev, item.id));
+                    commit((prev) => markRead(prev, item.id));
                     if (present) {
                       dialog.current?.close();
                       choose(item.ship);
@@ -191,8 +281,8 @@ export function FleetAlerts({
           {clearing ? (
             <>
               <p>
-                이 탭의 알림 {clearing.size}건을 지울까요? 실제 장애 기록은
-                유지됩니다.
+                {storage === "browser" ? "이 브라우저" : "이 탭"}의 알림{" "}
+                {clearing.size}건을 지울까요? 실제 장애 기록은 유지됩니다.
               </p>
               <div>
                 <button
@@ -204,7 +294,7 @@ export function FleetAlerts({
                 <button
                   className="filter"
                   onClick={() => {
-                    setLog((prev) => ({
+                    commit((prev) => ({
                       ...prev,
                       items: prev.items.filter(
                         (item) => !clearing.has(item.id)
@@ -220,8 +310,15 @@ export function FleetAlerts({
             </>
           ) : (
             <>
-              {saved ? (
-                <p>알림과 확인 상태는 새로고침해도 이 탭에 유지됩니다.</p>
+              {storage === "browser" ? (
+                <p>
+                  같은 브라우저 프로필로 다시 열면 알림과 확인 상태가
+                  유지됩니다.
+                </p>
+              ) : storage === "tab" ? (
+                <p role="alert">
+                  브라우저 저장이 제한되어 이 탭에서만 알림이 유지됩니다.
+                </p>
               ) : (
                 <p role="alert">
                   브라우저에 저장할 수 없어 새로고침 시 변경 사항이 사라질 수
