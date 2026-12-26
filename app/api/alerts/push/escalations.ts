@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import type { AlertEvent } from "@/lib/fleet-alerts";
+import { recordRound, recentIds } from "@/lib/emergency-history";
 import { readFilters } from "@/lib/push-filters";
 import {
   claimEscalations,
@@ -64,24 +65,11 @@ async function stageTimes() {
   return history;
 }
 
-// Only invoked by authenticated admin sync. Clearing a list or opening a
-// notification is not a duty officer acknowledgement.
 export async function adminEscalations(
   active: AlertEvent[],
-  policy: AllLevelsPolicy,
-  ids?: string[]
+  policy: AllLevelsPolicy
 ) {
   if (!active.length) return [];
-  if (ids?.length) {
-    const selected = new Set(ids);
-    const confirmed = active.filter((e) => selected.has(e.id)).map((e) => e.id);
-    if (confirmed.length)
-      await env.DB.prepare(
-        "INSERT OR IGNORE INTO fleet_escalation_ack(event_id,confirmed) SELECT value,? FROM json_each(?)"
-      )
-        .bind(Date.now(), JSON.stringify(confirmed))
-        .run();
-  }
   const receivers = await supervisors();
   if (!receivers.length) return [];
   const rules = receivers.map((row) => ({
@@ -186,7 +174,18 @@ async function repeatToDevice(
     },
     now + 60000
   );
-  if (status === "failed")
+  if (status === "sent") {
+    const ids = new Set(ready.results.map((r) => r.event_id));
+    const delivered = remaining.filter((r) => ids.has(r.event_id));
+    await env.DB.prepare(recordRound)
+      .bind(
+        Date.now(),
+        JSON.stringify(delivered),
+        readFilters(row.filters).escalationLevel ?? 1
+      )
+      .run()
+      .catch(() => console.warn("Repeat history write failed"));
+  } else if (status === "failed")
     console.warn("All-level push failed, retry at the next interval");
 }
 
@@ -201,13 +200,19 @@ export async function dispatchEscalations(now: number) {
     const cutoff = now - 86400000;
     await env.DB.batch([
       env.DB.prepare(
+        `DELETE FROM fleet_emergency_log WHERE detected<? AND event_id NOT IN (SELECT value FROM json_each(?)) AND event_id NOT IN (${recentIds})`
+      ).bind(cutoff, live),
+      env.DB.prepare(
+        `DELETE FROM fleet_escalation_rounds WHERE sent<? AND event_id NOT IN (SELECT value FROM json_each(?)) AND event_id NOT IN (${recentIds})`
+      ).bind(cutoff, live),
+      env.DB.prepare(
         "DELETE FROM fleet_escalation_repeat WHERE scheduled<? AND event_id NOT IN (SELECT value FROM json_each(?))"
       ).bind(cutoff, live),
       env.DB.prepare(
-        "DELETE FROM fleet_escalation_steps WHERE sent<? AND event_id NOT IN (SELECT value FROM json_each(?))"
+        `DELETE FROM fleet_escalation_steps WHERE sent<? AND event_id NOT IN (SELECT value FROM json_each(?)) AND event_id NOT IN (${recentIds})`
       ).bind(cutoff, live),
       env.DB.prepare(
-        "DELETE FROM fleet_escalation_ack WHERE confirmed<? AND event_id NOT IN (SELECT value FROM json_each(?))"
+        `DELETE FROM fleet_escalation_ack WHERE confirmed<? AND event_id NOT IN (SELECT value FROM json_each(?)) AND event_id NOT IN (${recentIds})`
       ).bind(cutoff, live),
       env.DB.prepare(
         "DELETE FROM fleet_escalation_delivery WHERE claimed<? AND event_id NOT IN (SELECT value FROM json_each(?))"

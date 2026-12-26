@@ -1,0 +1,134 @@
+dialog.emergency-history {
+  width: min(636px, 94vw);
+  font-variant-numeric: tabular-nums;
+}
+.emergency-history h3 {
+  margin-right: auto;
+}
+.emergency-history header {
+  gap: 8px;
+}
+.emergency-history header button {
+  color: #bcd6ed;
+}
+.emergency-filter {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  flex-shrink: 0;
+  gap: 6px;
+  padding: 14px clamp(14px, 4vw, 22px) 0;
+}
+.emergency-filter input {
+  grid-column: 1/-1;
+  width: 100%;
+  margin-top: 3px;
+}
+.emergency-filter input::placeholder {
+  color: #97b5d1;
+}
+.emergency-filter button {
+  padding: 7px 2px;
+  gap: 5px;
+  font-weight: 650;
+  color: #bcd6ed;
+  background: #122c45;
+  border: 1px solid #34516d;
+  border-radius: 9px;
+}
+.emergency-filter button[aria-pressed="true"] {
+  color: #9ee7ff;
+  background: #123d55;
+  border-color: #69d6ff;
+}
+.emergency-card {
+  margin-top: 14px;
+  border: 1px solid #39536c;
+  padding: 14px;
+  border-radius: 14px;
+  background: #102740;
+  overflow-wrap: anywhere;
+}
+.emergency-title,
+.emergency-repeat,
+.emergency-ack {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+}
+.emergency-title h4 {
+  margin: 0 0 4px;
+  flex: 1;
+  min-width: 120px;
+  font-size: 16px;
+}
+.emergency-title b {
+  font-size: 13px;
+  border-radius: 6px;
+  background: #233d55;
+  color: #c3d4e8;
+  padding: 2px 7px;
+}
+.emergency-title b[data-state="미확인"] {
+  background: #512f32;
+  color: #ffb4a8;
+}
+.emergency-title b[data-state="확인 완료"] {
+  background: #163e41;
+  color: #8de8cf;
+}
+.emergency-card ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  list-style: none;
+  margin: 11px 0;
+  padding: 0;
+}
+.emergency-card li {
+  text-align: center;
+  padding: 9px 2px;
+  border-radius: 9px;
+  background: #091e33;
+  font-size: 13px;
+  color: #afc7dd;
+  word-break: keep-all;
+}
+.emergency-card li[data-sent="true"] b {
+  color: #8bdfff;
+}
+.emergency-card time {
+  display: block;
+}
+.emergency-card li strong {
+  display: block;
+  font-size: 15px;
+  color: var(--fg);
+}
+.emergency-repeat strong {
+  color: #ffd18a;
+}
+.emergency-ack {
+  border-top: 1px solid #34516d;
+  padding-top: 9px;
+  margin-top: 9px;
+  color: #c4d6eb;
+}
+.emergency-ack b {
+  color: #8de8cf;
+}
+@media (max-width: 490px) {
+  .emergency-card {
+    padding: 10px;
+  }
+  .emergency-filter button {
+    flex-direction: column;
+    gap: 1px;
+    line-height: 1.35;
+    font-size: 13px;
+  }
+  .emergency-card ol {
+    gap: 4px;
+  }
+}

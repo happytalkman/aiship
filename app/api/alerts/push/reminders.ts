@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { readFilters } from "@/lib/push-filters";
+import { recordDuty } from "@/lib/emergency-history";
 import { matchesReminder, claimDue } from "@/lib/repeat";
 import type { AlertEvent, FleetSnapshot } from "@/lib/fleet-alerts";
 import { send, pushKeys } from "./send";
@@ -52,8 +53,8 @@ export async function dispatchReminders(now: number) {
             .bind(row.id, next, JSON.stringify(stale))
             .run();
         if (claimed.length === stale.length) return;
-        const count = await env.DB.prepare(
-          `SELECT count(*) AS n FROM fleet_repeat r JOIN fleet_push p ON p.id=r.push_id
+        const ready = await env.DB.prepare(
+          `SELECT r.event_id FROM fleet_repeat r JOIN fleet_push p ON p.id=r.push_id
         WHERE p.id=? AND p.updated=? AND r.due=? AND r.event_id IN (SELECT value FROM json_each(?))`
         )
           .bind(
@@ -62,23 +63,29 @@ export async function dispatchReminders(now: number) {
             next,
             JSON.stringify(claimed.map((c) => c.event_id))
           )
-          .first<number>("n");
-        if (
-          count &&
-          (await send(
-            row,
-            {
-              type: "fleet",
-              urgent: true,
-              reminder: true,
-              time: now,
-              alarm: count,
-              recovered: 0,
-            },
-            Math.min(next, Date.now() + 60000)
-          )) === "failed"
-        )
-          failed++;
+          .all<{ event_id: string }>();
+        if (!ready.results.length) return;
+        const status = await send(
+          row,
+          {
+            type: "fleet",
+            urgent: true,
+            reminder: true,
+            time: now,
+            alarm: ready.results.length,
+            recovered: 0,
+          },
+          Math.min(next, Date.now() + 60000)
+        );
+        if (status === "failed") failed++;
+        if (status === "sent")
+          await env.DB.prepare(recordDuty)
+            .bind(
+              Date.now(),
+              JSON.stringify(ready.results.map((r) => r.event_id))
+            )
+            .run()
+            .catch(() => console.warn("Repeat history write failed"));
       })
     );
   }

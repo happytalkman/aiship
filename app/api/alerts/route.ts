@@ -4,6 +4,7 @@ import {
   subscriptionSchema,
   syncRepeats,
 } from "./profile";
+import { confirmEvents } from "@/lib/emergency-history";
 import { savePolicy } from "@/lib/all-levels";
 import { repeatMinutes } from "@/lib/push-filters";
 import { adminEscalations, currentPolicy } from "./push/escalations";
@@ -196,12 +197,12 @@ export async function POST(request: Request) {
     const events = object
       ? fleet.alertEvents
       : previous?.mode === "demo" && previous.measuredAt < measuredAt
-      ? recordMeasurement(simulation(previous.measuredAt), {
-          mode,
-          serverTime: now,
-          fleet,
-        }).alertEvents
-      : [];
+        ? recordMeasurement(simulation(previous.measuredAt), {
+            mode,
+            serverTime: now,
+            fleet,
+          }).alertEvents
+        : [];
     // Include the full retained R2 journal on first connection, keeping
     // matching acknowledgements from the original browser.
     const history = mergeHistory(
@@ -251,17 +252,31 @@ export async function POST(request: Request) {
       await env.DB.prepare("INSERT INTO fleet_alert_devices VALUES (?,?,?)")
         .bind(digest(newToken), id, now + lifetime)
         .run();
+    if (admin && object && body.action === "read") {
+      const known = new Set(
+        [...(fleet.activeUrgent ?? []), ...(fleet.alertEvents ?? [])]
+          .filter((e) => e.severity === "긴급" && !e.label.endsWith("복구"))
+          .map((e) => e.id)
+      );
+      const confirmed = [...new Set(body.ids.filter((id) => known.has(id)))];
+      if (confirmed.length)
+        await env.DB.prepare(confirmEvents)
+          .bind(
+            Date.now(),
+            admin.username,
+            body.subscription ? digest(body.subscription.endpoint) : null,
+            body.subscription ? JSON.stringify(body.subscription) : null,
+            JSON.stringify(confirmed)
+          )
+          .run();
+    }
     const allLevels = admin ? await currentPolicy() : undefined;
     return reply(
       {
         allLevels,
         escalations:
           allLevels && object
-            ? await adminEscalations(
-                fleet.activeUrgent ?? [],
-                allLevels,
-                action === "read" ? ids : undefined
-              )
+            ? await adminEscalations(fleet.activeUrgent ?? [], allLevels)
             : undefined,
         repeating: await syncRepeats(id, body.subscription, ids),
         scope: digest(id),

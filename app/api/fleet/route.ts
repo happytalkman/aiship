@@ -1,4 +1,5 @@
 import { adminOnly } from "../access";
+import { rememberEvents } from "@/lib/emergency-history";
 import { broadcast } from "../alerts/push/send";
 import { env, waitUntil } from "cloudflare:workers";
 import {
@@ -70,11 +71,20 @@ export const PUT = adminOnly(async (request: Request) => {
       ? { etagMatches: previous.etag }
       : { etagDoesNotMatch: "*" },
   });
-  if (saved && incoming.length)
+  if (saved && incoming.length) {
+    const emergencies = incoming.filter((e) => e.detectedAt !== undefined);
+    if (emergencies.length)
+      waitUntil(
+        env.DB.prepare(rememberEvents)
+          .bind(JSON.stringify(emergencies))
+          .run()
+          .catch(() => console.warn("Emergency history write failed"))
+      );
     waitUntil(
       broadcast(incoming, time, Date.now(), snapshot.activeUrgent).catch(() =>
         console.warn("Fleet push dispatch failed")
       )
     );
+  }
   return new Response(null, { status: saved ? 204 : 409 });
 });

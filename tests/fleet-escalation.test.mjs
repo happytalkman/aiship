@@ -258,6 +258,7 @@ test("기존 전송 이력 호환, 동일 단계의 최초 성공 시각 고정,
     "0003_fleet_push_filters",
     "0005_fleet_escalation",
     "0006_fleet_escalation_steps",
+    "0008_emergency_history",
   ]) {
     db.exec(
       readFileSync(

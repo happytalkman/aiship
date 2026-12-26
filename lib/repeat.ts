@@ -108,9 +108,9 @@ export const stepHistory = `
  )
  GROUP BY d.event_id`;
 export const recordStep = `
- INSERT INTO fleet_escalation_steps(event_id,level,sent)
- SELECT value,?,? FROM json_each(?) WHERE true
- ON CONFLICT(event_id,level) DO UPDATE SET sent=MIN(sent,excluded.sent)`;
+ INSERT INTO fleet_escalation_steps(event_id,level,sent,devices)
+ SELECT value,?,?,1 FROM json_each(?) WHERE true
+ ON CONFLICT(event_id,level) DO UPDATE SET sent=MIN(sent,excluded.sent),devices=devices+1`;
 
 // Check subscription revision and authenticated acknowledgement in the same
 // statement as the lease. A crashed dispatcher can retry after two minutes.

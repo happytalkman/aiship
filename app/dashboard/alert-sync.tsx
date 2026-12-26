@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { EmergencyHistory } from "./emergency-history";
 import { AllLevelsSettings } from "./all-levels-settings";
 import type { AllLevelsPolicy } from "@/lib/all-levels";
 import { CloudCheck, Link2, RefreshCw } from "lucide-react";
@@ -151,6 +152,7 @@ export function AlertSync({ sync }: { sync: ReturnType<typeof useAlertSync> }) {
             "동기화 상태 확인 중"
           )}
         </span>
+        {remote?.kind === "admin" && <EmergencyHistory />}
         {remote?.kind === "admin" && remote.allLevels && (
           <AllLevelsSettings
             policy={remote.allLevels}
