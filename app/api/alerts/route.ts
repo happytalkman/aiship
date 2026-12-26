@@ -4,14 +4,14 @@ import {
   subscriptionSchema,
   syncRepeats,
 } from "./profile";
-import { confirmEvents } from "@/lib/emergency-history";
+import { confirmEvents, sessionActor } from "@/lib/supervisors";
 import { savePolicy } from "@/lib/all-levels";
 import { repeatMinutes } from "@/lib/push-filters";
 import { adminEscalations, currentPolicy } from "./push/escalations";
 import { env } from "cloudflare:workers";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { digest, sameSite } from "../access";
+import { digest, sameSite, sessionDigest } from "../access";
 import { simulation } from "../fleet/demo";
 import {
   alertHistory,
@@ -114,9 +114,15 @@ export async function POST(request: Request) {
   const { admin, device, profile } = await alertProfile(request, now);
   let id = profile;
   const { action, mode } = body;
-  const scope = id ? digest(id) : "local";
-  if (action === "allLevels" && !admin)
-    return fail("관리자만 전체 반복 설정을 변경할 수 있습니다.", 403);
+  // Shared alarm state, session-specific authority. An old tab must not
+  // confirm a pending alarm on behalf of the next person to sign in.
+  const scope = admin
+    ? digest("alerts:" + sessionDigest(request))
+    : id
+      ? digest(id)
+      : "local";
+  if (action === "allLevels" && (!admin || admin.supervisor_id !== null))
+    return fail("포털 관리자만 전체 반복 설정을 변경할 수 있습니다.", 403);
   if (action !== "sync" && scope !== body.scope) return conflict();
   if (admin && ["issue", "join", "unlink"].includes(action))
     return fail("관리자는 같은 계정으로 로그인해 주세요.", 403);
@@ -174,6 +180,33 @@ export async function POST(request: Request) {
         "다른 관리자가 설정을 변경했습니다. 최신 설정을 확인해 주세요.",
         409
       );
+  }
+  if (admin && object && body.action === "read") {
+    const known = new Set(
+      [...(fleet.activeUrgent ?? []), ...(fleet.alertEvents ?? [])]
+        .filter((e) => e.severity === "긴급" && !e.label.endsWith("복구"))
+        .map((e) => e.id)
+    );
+    const confirmed = [...new Set(body.ids.filter((id) => known.has(id)))];
+    if (confirmed.length) {
+      if (!admin.display_name || !admin.affiliation)
+        return fail(
+          "포털 관리에서 본인 이름과 소속을 등록하거나 개인 계정으로 로그인해 주세요.",
+          403
+        );
+      const key = sessionDigest(request);
+      const at = Date.now();
+      const [valid] = await env.DB.batch([
+        env.DB.prepare(sessionActor).bind(key, at),
+        env.DB.prepare(confirmEvents).bind(
+          at,
+          key,
+          at,
+          JSON.stringify(confirmed)
+        ),
+      ]);
+      if (!valid.results.length) return conflict();
+    }
   }
   for (let attempt = 0; attempt < 5; attempt++) {
     const row = await env.DB.prepare(
@@ -252,24 +285,6 @@ export async function POST(request: Request) {
       await env.DB.prepare("INSERT INTO fleet_alert_devices VALUES (?,?,?)")
         .bind(digest(newToken), id, now + lifetime)
         .run();
-    if (admin && object && body.action === "read") {
-      const known = new Set(
-        [...(fleet.activeUrgent ?? []), ...(fleet.alertEvents ?? [])]
-          .filter((e) => e.severity === "긴급" && !e.label.endsWith("복구"))
-          .map((e) => e.id)
-      );
-      const confirmed = [...new Set(body.ids.filter((id) => known.has(id)))];
-      if (confirmed.length)
-        await env.DB.prepare(confirmEvents)
-          .bind(
-            Date.now(),
-            admin.username,
-            body.subscription ? digest(body.subscription.endpoint) : null,
-            body.subscription ? JSON.stringify(body.subscription) : null,
-            JSON.stringify(confirmed)
-          )
-          .run();
-    }
     const allLevels = admin ? await currentPolicy() : undefined;
     return reply(
       {
@@ -279,7 +294,15 @@ export async function POST(request: Request) {
             ? await adminEscalations(fleet.activeUrgent ?? [], allLevels)
             : undefined,
         repeating: await syncRepeats(id, body.subscription, ids),
-        scope: digest(id),
+        scope: admin ? scope : digest(id),
+        operator: admin
+          ? {
+              username: admin.username,
+              name: admin.display_name,
+              affiliation: admin.affiliation,
+              level: admin.level,
+            }
+          : undefined,
         kind: admin ? "admin" : "linked",
         items: history.items,
         code,

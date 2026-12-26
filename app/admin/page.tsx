@@ -9,6 +9,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { accountRequest, SignOut, useSession } from "../account";
+import { SupervisorAccounts } from "./supervisor-accounts";
 import { Console } from "./console";
 import "./style.css";
 
@@ -43,7 +44,8 @@ function Password({ label, name }: { label: string; name: string }) {
 
 export default function Admin() {
   const session = useSession();
-  const admin = session?.role === "admin" ? session : null;
+  const admin = session && session.role !== "guest" ? session : null;
+  const personal = admin?.role === "supervisor" ? admin : null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -77,8 +79,42 @@ export default function Admin() {
       );
     }
   }
-  if (admin && !new URLSearchParams(window.location.search).has("account"))
-    return <Console username={admin.username} initial={admin.initial} />;
+  if (admin && !new URLSearchParams(window.location.search).has("account")) {
+    if (admin.role === "admin") {
+      if (new URLSearchParams(window.location.search).has("supervisors"))
+        return <SupervisorAccounts />;
+      return <Console username={admin.username} initial={admin.initial} />;
+    }
+    if (!admin.temporary)
+      return (
+        <main className="portal-auth">
+          <section className="auth-card">
+            <a href="/" className="auth-back">
+              업무 포털
+            </a>
+            <div className="auth-title">
+              <ShieldCheck />
+              {admin.level}단계 관리자
+            </div>
+            <h1>{admin.name}</h1>
+            <p>
+              {admin.affiliation} · {admin.username}
+            </p>
+            <p>긴급 장애를 확인하면 위 정보와 확인 시각이 기록됩니다.</p>
+            <a
+              className="auth-submit supervisor-start"
+              href="/dashboard#alerts"
+            >
+              관제 알림 열기
+            </a>
+            <div className="auth-bottom">
+              <a href="/admin?account=1">비밀번호 변경</a>
+              <SignOut />
+            </div>
+          </section>
+        </main>
+      );
+  }
   return (
     <main className="portal-auth">
       <section className="auth-card">
@@ -90,20 +126,30 @@ export default function Admin() {
           <img src="/aiship-web.png" alt="" width="48" height="48" />
           <span>AI 디지털 함정체계</span>
         </div>
-        <h1>{admin ? "관리자 계정 설정" : "관리자 로그인"}</h1>
+        <h1>
+          {personal?.temporary
+            ? "임시 비밀번호 변경"
+            : admin
+              ? "관리자 계정 설정"
+              : "관리자 로그인"}
+        </h1>
         <p>
-          {admin
-            ? admin.initial
-              ? "초기 비밀번호를 새 비밀번호로 변경해 주세요."
-              : "계정을 변경하면 모든 기기에서 로그아웃됩니다."
-            : "자료와 장비 현황을 관리하는 전용 계정으로 로그인하세요."}
+          {personal
+            ? personal.temporary
+              ? "첫 로그인입니다. 임시 비밀번호를 변경하고 다시 로그인해 주세요."
+              : "비밀번호를 변경하면 모든 기기에서 로그아웃되고 단계별 푸시를 다시 등록해야 합니다."
+            : admin?.role === "admin"
+              ? admin.initial
+                ? "초기 비밀번호를 새 비밀번호로 변경해 주세요."
+                : "계정을 변경하면 모든 기기에서 로그아웃됩니다."
+              : "포털 관리자 또는 단계별 관제 관리자 계정으로 로그인하세요."}
         </p>
         {!session ? (
           <p role="status">계정을 확인하고 있습니다.</p>
         ) : (
           <form
             onSubmit={submit}
-            key={session.role}
+            key={admin?.username ?? session.role}
             method="post"
             action="/api/session"
           >
@@ -124,6 +170,7 @@ export default function Admin() {
                 autoComplete="username"
                 autoCapitalize="none"
                 spellCheck={false}
+                readOnly={!!personal}
                 defaultValue={admin?.username}
                 placeholder="아이디 입력"
                 maxLength={40}

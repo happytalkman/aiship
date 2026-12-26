@@ -575,3 +575,11 @@ dialog.push-editor {
   margin-top: 12px;
   font-size: 14px;
 }
+.operator-info {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.operator-info a {
+  color: #93e0ff;
+  text-decoration: underline;
+}

@@ -141,12 +141,12 @@ export function FleetAlerts({
   const disabled = busy || !remote;
   const scope =
     remote?.kind === "admin"
-      ? "관리자 계정"
+      ? "관리자 공용 목록"
       : remote?.kind === "linked"
-      ? "연결된 모든 기기"
-      : storage === "browser"
-      ? "이 브라우저"
-      : "이 탭";
+        ? "연결된 모든 기기"
+        : storage === "browser"
+          ? "이 브라우저"
+          : "이 탭";
   useEffect(() => setClearing(undefined), [remote?.scope]);
 
   async function apply(change: AlertChange) {
@@ -293,6 +293,7 @@ export function FleetAlerts({
         {isOpen && (
           <PushSettings
             admin={remote?.kind === "admin"}
+            assignedLevel={remote?.operator?.level ?? undefined}
             report={report}
             items={items}
           />
@@ -398,7 +399,12 @@ export function FleetAlerts({
                   </p>
                 </div>
                 <div className="alert-row-actions">
-                  {idsPending.has(item.id) && (
+                  {(idsPending.has(item.id) ||
+                    (remote?.operator &&
+                      present &&
+                      !item.read &&
+                      !restored &&
+                      item.severity === "긴급")) && (
                     <button
                       className="filter"
                       disabled={disabled}

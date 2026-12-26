@@ -7,14 +7,6 @@ export const rememberEvents = `
  json_extract(value,'$.time'),json_extract(value,'$.detectedAt')
  FROM json_each(?)`;
 
-// Never copy an actor, timestamp or device level from the request body.
-// Only the first authenticated confirmation survives a concurrent read.
-export const confirmEvents = `
- INSERT OR IGNORE INTO fleet_escalation_ack(event_id,confirmed,username,supervisor_level)
- SELECT value,?,?,(SELECT COALESCE(json_extract(filters,'$.escalationLevel'),1)
- FROM fleet_push WHERE endpoint_hash=? AND subscription=? AND supervisor_since IS NOT NULL)
- FROM json_each(?)`;
-
 // One row per incident and scheduled round. The sender has already claimed
 // this device/round and rechecked the incident before contacting the provider.
 export const recordRound = `
@@ -60,6 +52,8 @@ export type Receipt = {
   confirmed: number;
   username: string | null;
   supervisor_level: number | null;
+  display_name: string | null;
+  affiliation: string | null;
 };
 export type Totals = {
   event_id: string;

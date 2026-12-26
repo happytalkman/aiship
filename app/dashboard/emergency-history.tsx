@@ -72,10 +72,20 @@ function HistoryCard({ entry: e }: { entry: EmergencyRecord }) {
         {ack ? (
           <>
             <b>
-              확인 · {ack.username ?? "계정 기록 없음"}
+              확인 ·{" "}
+              {ack.display_name
+                ? ack.display_name +
+                  " · " +
+                  ack.affiliation +
+                  " (" +
+                  ack.username +
+                  ")"
+                : (ack.username ?? "계정 기록 없음")}
               {ack.supervisor_level
                 ? " · " + ack.supervisor_level + "단계"
-                : ""}
+                : ack.display_name
+                  ? " · 포털 관리자"
+                  : ""}
             </b>
             <time dateTime={new Date(ack.confirmed).toISOString()}>
               {kstTime(ack.confirmed)}
@@ -140,7 +150,14 @@ export function EmergencyHistory() {
   const words = search.trim().split(/\s+/).map(normalized);
   const matches = items?.filter((e) => {
     const text = normalized(
-      [e.ship, e.detail, e.label, e.ack?.username].join(" ")
+      [
+        e.ship,
+        e.detail,
+        e.label,
+        e.ack?.display_name,
+        e.ack?.affiliation,
+        e.ack?.username,
+      ].join(" ")
     );
     return words.every((word) => text.includes(word));
   });
@@ -195,8 +212,8 @@ export function EmergencyHistory() {
           ))}
           <input
             type="search"
-            aria-label="함정·장애·확인 계정 검색"
-            placeholder="함정·장애·확인 계정 검색"
+            aria-label="함정·장애·이름·소속·계정 검색"
+            placeholder="함정·장애·이름·소속·계정 검색"
             maxLength={100}
             value={search}
             onChange={(e) => setSearch(e.target.value)}

@@ -11,6 +11,12 @@ type Snapshot = {
   kind?: "admin" | "linked";
   items?: FleetAlert[];
   repeating?: string[];
+  operator?: {
+    username: string;
+    name: string | null;
+    affiliation: string | null;
+    level: 1 | 2 | 3 | null;
+  };
   allLevels?: AllLevelsPolicy;
   escalations?: import("@/lib/repeat").EscalationStatus[];
 };
@@ -92,6 +98,7 @@ export function useAlertSync(
           kind: result.kind,
           items: result.items,
           repeating: result.repeating,
+          operator: result.operator,
           allLevels: result.allLevels,
           escalations: result.escalations,
         };
@@ -153,16 +160,18 @@ export function AlertSync({ sync }: { sync: ReturnType<typeof useAlertSync> }) {
           )}
         </span>
         {remote?.kind === "admin" && <EmergencyHistory />}
-        {remote?.kind === "admin" && remote.allLevels && (
-          <AllLevelsSettings
-            policy={remote.allLevels}
-            busy={busy}
-            error={error}
-            save={(minutes, revision) =>
-              run({ action: "allLevels", minutes, revision })
-            }
-          />
-        )}
+        {remote?.kind === "admin" &&
+          !remote.operator?.level &&
+          remote.allLevels && (
+            <AllLevelsSettings
+              policy={remote.allLevels}
+              busy={busy}
+              error={error}
+              save={(minutes, revision) =>
+                run({ action: "allLevels", minutes, revision })
+              }
+            />
+          )}
         {remote && remote.kind !== "admin" && (
           <button
             className="filter"
@@ -188,6 +197,20 @@ export function AlertSync({ sync }: { sync: ReturnType<typeof useAlertSync> }) {
           </button>
         )}
       </div>
+      {remote?.operator && (
+        <p className="operator-info">
+          {remote.operator.level
+            ? remote.operator.level + "단계"
+            : "포털 관리자"}{" "}
+          ·{" "}
+          {remote.operator.name ? (
+            remote.operator.name + " · " + remote.operator.affiliation
+          ) : (
+            <a href="/admin?supervisors=1">긴급 확인용 이름·소속 등록</a>
+          )}{" "}
+          ({remote.operator.username}) <a href="/admin">내 계정</a>
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {expanded && remote && remote.kind !== "admin" && (
         <section>

@@ -51,10 +51,12 @@ async function existing() {
 
 export function PushSettings({
   admin,
+  assignedLevel,
   report,
   items,
 }: {
   admin: boolean;
+  assignedLevel?: 1 | 2 | 3;
   report: Report;
   items: FleetAlert[];
 }) {
@@ -250,12 +252,12 @@ export function PushSettings({
               filters.severities[0] === "긴급"
                 ? "긴급 24시간"
                 : filters.hours
-                ? describeWindow(filters.hours[0]) +
-                  (filters.hours.length > 1
-                    ? " 외 " + (filters.hours.length - 1) + "개"
-                    : "") +
-                  " (KST)"
-                : "매일 24시간"}
+                  ? describeWindow(filters.hours[0]) +
+                    (filters.hours.length > 1
+                      ? " 외 " + (filters.hours.length - 1) + "개"
+                      : "") +
+                    " (KST)"
+                  : "매일 24시간"}
               {filters.hours &&
                 (!filters.severities ||
                   (filters.severities.includes("긴급") &&
@@ -298,6 +300,7 @@ export function PushSettings({
       {editing && (
         <PushFilterEditor
           admin={admin}
+          assignedLevel={assignedLevel}
           initial={filters}
           report={report}
           items={items}

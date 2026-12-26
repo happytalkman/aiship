@@ -32,7 +32,7 @@ export const GET = adminOnly(async () => {
   ON h.event_id=s.event_id AND h.level=s.level WHERE h.event_id IN (SELECT value FROM json_each(?))`
     ).bind(ids),
     env.DB.prepare(
-      "SELECT event_id,confirmed,username,supervisor_level FROM fleet_escalation_ack WHERE event_id IN (SELECT value FROM json_each(?))"
+      "SELECT event_id,confirmed,username,supervisor_level,display_name,affiliation FROM fleet_escalation_ack WHERE event_id IN (SELECT value FROM json_each(?))"
     ).bind(ids),
     env.DB.prepare(roundTotals).bind(ids),
   ]);
@@ -48,4 +48,4 @@ export const GET = adminOnly(async () => {
     },
     { headers: { "Cache-Control": "private, no-store", Vary: "Cookie" } }
   );
-});
+}, true);

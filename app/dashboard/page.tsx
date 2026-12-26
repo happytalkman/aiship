@@ -503,7 +503,11 @@ export default function Dashboard() {
           <div className="data-tools">
             {data && session && (
               <FleetAlerts
-                key={data.mode + session.role}
+                key={
+                  data.mode +
+                  session.role +
+                  (session.role === "guest" ? "" : session.username)
+                }
                 admin={session.role === "admin"}
                 report={data}
                 choose={choose}

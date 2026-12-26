@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import {
   Settings,
+  ShieldCheck,
   FileText,
   Clapperboard,
   Server,
@@ -79,6 +80,10 @@ export function Console({
               <p>{username}님, 공개 자료와 장비 현황을 관리할 수 있습니다.</p>
             </div>
             <div>
+              <a href="/admin?supervisors=1">
+                <ShieldCheck size={18} />
+                단계별 관리자
+              </a>
               <a href="/dashboard">
                 <Activity size={18} />
                 실시간 관제

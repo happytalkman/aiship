@@ -1,0 +1,211 @@
+.supervisor-start {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 24px;
+  border-radius: 12px;
+}
+.console-lead > div + div {
+  flex-wrap: wrap;
+}
+.roster {
+  display: block;
+  padding: 0;
+  min-height: 100svh;
+  background: #f1f6fb;
+  color: #123254;
+  padding-bottom: 48px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.roster header {
+  background: #0d2c50;
+  color: white;
+  padding: 28px 0 34px;
+}
+.roster header > div,
+.roster-body {
+  width: min(940px, 92%);
+  margin: auto;
+}
+.roster header a {
+  color: #aadaff;
+  font-size: 15px;
+}
+.roster h1 {
+  font-size: clamp(26px, 4vw, 34px);
+  margin: 22px 0 6px;
+  text-shadow: none;
+}
+.roster header p {
+  color: #c8dff7;
+}
+.roster-body {
+  display: grid;
+  gap: 15px;
+  padding-top: 22px;
+}
+.roster-owner,
+.roster section {
+  border: 1px solid #d3e0ed;
+  background: white;
+  border-radius: 16px;
+  padding: 20px;
+}
+.roster-owner,
+.roster-person,
+.roster-heading,
+.roster-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.roster-owner > div,
+.roster-person > div:first-child {
+  flex: 1 1 175px;
+  min-width: 0;
+}
+.roster-person {
+  padding-top: 16px;
+  border-top: 1px solid #e0ebf5;
+  margin-top: 16px;
+}
+.roster h2 {
+  font-size: 20px;
+}
+.roster-heading {
+  justify-content: space-between;
+}
+.roster h3 {
+  font-size: 18px;
+}
+.roster h3 small,
+.roster-person small {
+  margin-left: 8px;
+  color: #54708c;
+  font-size: 14px;
+  font-weight: 500;
+}
+.roster h3 + p {
+  margin-top: 12px;
+}
+.roster-body p,
+.roster dialog p {
+  color: #4e6680;
+  font-size: 15px;
+}
+.roster-person b {
+  color: #775315;
+  background: #fff2d6;
+  border-radius: 7px;
+  font-size: 13px;
+  padding: 4px 8px;
+}
+.roster-person b[data-on="true"],
+.roster p[role="status"] {
+  color: #0a6652;
+  background: #dbf7ed;
+}
+.roster-actions {
+  gap: 6px;
+}
+.roster button {
+  padding: 9px 12px;
+  font-size: 14px;
+  border-radius: 9px;
+  color: #1c4e80;
+  border: 1px solid #c7d7e6;
+  background: white;
+  font-weight: 650;
+  gap: 5px;
+}
+.roster button:hover {
+  background: #eaf4ff;
+}
+.roster button.primary {
+  color: white;
+  background: #095dc7;
+  border-color: #095dc7;
+  padding: 11px 14px;
+}
+.roster dialog {
+  width: min(450px, 94vw);
+  overflow: auto;
+}
+.roster form {
+  display: grid;
+  gap: 14px;
+  padding: 24px;
+}
+.roster label,
+.roster legend {
+  font-size: 15px;
+  font-weight: 650;
+}
+.roster input:not([type="radio"]) {
+  width: 100%;
+  display: block;
+  font-size: 16px;
+  margin-top: 5px;
+  border: 1px solid #acbfd1;
+  border-radius: 9px;
+  padding: 11px;
+}
+.roster fieldset {
+  display: flex;
+  justify-content: space-between;
+  border: 0;
+  padding: 0;
+}
+.roster legend {
+  padding: 0 0 6px;
+}
+.roster fieldset label {
+  display: flex;
+  align-items: center;
+  border: 1px solid #c7d7e6;
+  border-radius: 9px;
+  padding: 10px 0;
+  justify-content: center;
+  width: 31%;
+}
+.roster fieldset label:has(input:checked) {
+  background: #edf6ff;
+  border-color: #3075b9;
+  color: #0553a3;
+}
+.roster input[type="radio"] {
+  min-height: 0;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  margin-right: 6px;
+}
+.roster p[role="alert"] {
+  background: #fff1ef;
+  color: #992a18;
+}
+.roster p[role] {
+  padding: 12px;
+  border-radius: 10px;
+}
+@media (max-width: 550px) {
+  .roster-owner,
+  .roster section {
+    padding: 14px;
+  }
+  .roster-owner > svg {
+    display: none;
+  }
+  .roster button {
+    padding: 8px;
+    font-size: 13px;
+  }
+  .roster h2 {
+    font-size: 17px;
+  }
+  .roster-actions {
+    gap: 4px;
+  }
+}

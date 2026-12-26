@@ -3,6 +3,15 @@ import { useState, useEffect } from "react";
 import { ShieldCheck, LogOut } from "lucide-react";
 type Session =
   | { role: "guest" }
+  | {
+      role: "supervisor";
+      username: string;
+      name: string;
+      affiliation: string;
+      level: 1 | 2 | 3;
+      temporary: boolean;
+      expires: number;
+    }
   | { role: "admin"; username: string; initial: boolean; expires: number };
 
 export function useSession() {
@@ -19,7 +28,7 @@ export function useSession() {
         if (id !== current) return;
         clearTimeout(timer);
         set(data);
-        if (data.role === "admin")
+        if (data.role !== "guest")
           timer = setTimeout(
             () => set({ role: "guest" }),
             Math.max(0, data.expires - Date.now())
@@ -91,12 +100,16 @@ export function SignOut() {
 }
 
 export function Account({ session }: { session: Session | undefined }) {
-  const admin = session?.role === "admin";
+  const admin = session && session.role !== "guest";
   return (
     <div className="account-actions">
       <a href="/admin" className="account-link">
         <ShieldCheck />
-        {admin ? "포털 관리" : "관리자 로그인"}
+        {session?.role === "supervisor"
+          ? "내 관제 계정"
+          : admin
+            ? "포털 관리"
+            : "관리자 로그인"}
       </a>
       {admin && <SignOut />}
     </div>

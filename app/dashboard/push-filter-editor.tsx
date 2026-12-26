@@ -88,6 +88,7 @@ function Choices<T extends string>({
 
 export function PushFilterEditor({
   admin,
+  assignedLevel,
   initial,
   report,
   items,
@@ -98,6 +99,7 @@ export function PushFilterEditor({
   save,
 }: {
   admin: boolean;
+  assignedLevel?: 1 | 2 | 3;
   initial: PushFilters;
   report: Report;
   items: FleetAlert[];
@@ -141,10 +143,10 @@ export function PushFilterEditor({
     escalationMinutes: canRepeat ? draft.escalationMinutes : undefined,
     escalationLevel:
       canRepeat && draft.escalationMinutes
-        ? draft.escalationLevel ?? 1
+        ? (assignedLevel ?? draft.escalationLevel ?? 1)
         : undefined,
   };
-  const level = draft.escalationLevel ?? 1;
+  const level = assignedLevel ?? draft.escalationLevel ?? 1;
   const valid = pushFilters.safeParse(filters).success;
   return (
     <dialog
@@ -200,6 +202,7 @@ export function PushFilterEditor({
               {([1, 2, 3] as const).map((n) => (
                 <button
                   key={n}
+                  disabled={!!assignedLevel && assignedLevel !== n}
                   aria-pressed={level === n}
                   onClick={() => edit({ ...draft, escalationLevel: n })}
                 >
