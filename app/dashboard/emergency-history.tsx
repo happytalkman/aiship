@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { History, RefreshCw, X } from "lucide-react";
 import { kstTime, normalized } from "@/lib/records";
-import type { EmergencyRecord } from "@/lib/emergency-history";
+import { ActionSummary, ActionEditor, statuses } from "./emergency-action";
+import type { EmergencyRecord, Receipt } from "@/lib/emergency-history";
 import "./emergency-history.css";
 
 const views = ["전체", "미확인", "확인 완료", "긴급 종료"] as const;
@@ -9,7 +10,13 @@ function statusOf(e: EmergencyRecord) {
   return e.ack ? "확인 완료" : e.active ? "미확인" : "긴급 종료";
 }
 
-function HistoryCard({ entry: e }: { entry: EmergencyRecord }) {
+function HistoryCard({
+  entry: e,
+  edit,
+}: {
+  entry: EmergencyRecord;
+  edit: (record: EmergencyRecord & { ack: Receipt }) => void;
+}) {
   const { ack, repeat } = e;
   const totals = repeat ? [repeat.one, repeat.two, repeat.three] : [0, 0, 0];
   const unknown = e.dutyCount === undefined;
@@ -97,12 +104,17 @@ function HistoryCard({ entry: e }: { entry: EmergencyRecord }) {
           "관리자 확인 기록 없음"
         )}
       </div>
+      {ack && <ActionSummary receipt={ack} edit={() => edit({ ...e, ack })} />}
     </article>
   );
 }
 
 export function EmergencyHistory() {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [editing, edit] = useState<EmergencyRecord & { ack: Receipt }>();
+  const [mine, onlyMine] = useState(false);
+  const [stage, filter] = useState("");
+  const [notice, announce] = useState("");
   const [open, show] = useState(false);
   const [view, select] = useState<(typeof views)[number]>("전체");
   const [search, setSearch] = useState("");
@@ -124,6 +136,7 @@ export function EmergencyHistory() {
         });
         if (controller.signal.aborted) return;
         if (res.status === 401 || res.status === 403) {
+          edit(undefined);
           update(undefined);
           warn("관리자 로그인 후 다시 열어 주세요.");
           return;
@@ -157,13 +170,23 @@ export function EmergencyHistory() {
         e.ack?.display_name,
         e.ack?.affiliation,
         e.ack?.username,
+        e.ack?.note,
+        e.ack?.status,
       ].join(" ")
     );
     return words.every((word) => text.includes(word));
   });
   const filtered = (v: typeof view) =>
     v === "전체" ? matches : matches?.filter((e) => statusOf(e) === v);
-  const visible = filtered(view);
+  const confirmed = filtered("확인 완료")?.filter(
+    (e) => !mine || e.ack?.editable
+  );
+  const actionState = (e: EmergencyRecord) =>
+    e.ack?.status ?? (e.ack?.display_name ? "조치 대기" : "");
+  const visible =
+    view === "확인 완료"
+      ? confirmed?.filter((e) => !stage || actionState(e) === stage)
+      : filtered(view);
   return (
     <>
       <button
@@ -172,6 +195,9 @@ export function EmergencyHistory() {
         onClick={() => {
           select("전체");
           setSearch("");
+          filter("");
+          onlyMine(false);
+          announce("");
           show(true);
           dialog.current?.showModal();
         }}
@@ -206,25 +232,69 @@ export function EmergencyHistory() {
         </header>
         <div className="emergency-filter">
           {views.map((v) => (
-            <button key={v} aria-pressed={view === v} onClick={() => select(v)}>
+            <button
+              key={v}
+              aria-pressed={view === v}
+              onClick={() => {
+                select(v);
+                filter("");
+                onlyMine(false);
+                announce("");
+              }}
+            >
               {v} <b>{filtered(v)?.length ?? "–"}</b>
             </button>
           ))}
           <input
             type="search"
-            aria-label="함정·장애·이름·소속·계정 검색"
-            placeholder="함정·장애·이름·소속·계정 검색"
+            aria-label="함정·장애·확인자·소속·조치 검색"
+            placeholder="함정·장애·확인자·소속·조치 검색"
             maxLength={100}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <div className="push-scroll" key={view + search}>
-          <p>최근 긴급 장애 50건 · 한국 시간 · 10초마다 갱신</p>
-          <p>
-            단계별 시각은 푸시 서비스의 최초 수락 기준입니다. 전체 반복은 여러
-            기기로 동시에 보내도 1회로 집계합니다.
+        {view === "확인 완료" && (
+          <div className="action-filters" role="group" aria-label="조치별 조회">
+            <button aria-pressed={mine} onClick={() => onlyMine(!mine)}>
+              내 확인 건
+            </button>
+            {["조치 대기", ...statuses].map((v) => (
+              <button
+                key={v}
+                aria-pressed={stage === v}
+                onClick={() => filter(stage === v ? "" : v)}
+              >
+                {v}{" "}
+                <b>
+                  {confirmed?.filter((e) => actionState(e) === v).length ?? 0}
+                </b>
+              </button>
+            ))}
+          </div>
+        )}
+        {notice && (
+          <p className="action-notice" role="status">
+            {notice}
           </p>
+        )}
+        <div className="push-scroll" key={view + search + stage + mine}>
+          <p>
+            최근 긴급 장애 50건
+            {(items?.length ?? 0) > 50 ? " 및 이전 조치 건" : ""} · 한국 시간 ·
+            10초마다 갱신
+          </p>
+          {view === "확인 완료" ? (
+            <p>
+              최초 확인자가 조치를 등록합니다. 완료 시각은 저장할 때 자동으로
+              기록됩니다.
+            </p>
+          ) : (
+            <p>
+              단계별 시각은 푸시 서비스의 최초 수락 기준입니다. 전체 반복은 여러
+              기기로 동시에 보내도 1회로 집계합니다.
+            </p>
+          )}
           {error && <p role="alert">{error}</p>}
           {!items && !error && <p role="status">기록을 불러오는 중입니다.</p>}
           {visible?.length === 0 && (
@@ -235,10 +305,38 @@ export function EmergencyHistory() {
             </p>
           )}
           {visible?.map((entry) => (
-            <HistoryCard key={entry.id} entry={entry} />
+            <HistoryCard
+              key={entry.id}
+              entry={entry}
+              edit={(record) => {
+                announce("");
+                edit(record);
+              }}
+            />
           ))}
         </div>
       </dialog>
+      {editing && (
+        <ActionEditor
+          entry={editing}
+          close={() => {
+            edit(undefined);
+            refresh((v) => v + 1);
+          }}
+          saved={(record) => {
+            update((prev) =>
+              prev?.map((e) =>
+                e.id === record.event_id && e.ack
+                  ? { ...e, ack: { ...e.ack, ...record } }
+                  : e
+              )
+            );
+            announce(editing.ship + " · " + record.status + " 저장됨");
+            edit(undefined);
+            refresh((v) => v + 1);
+          }}
+        />
+      )}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import type { ActionRecord } from "./emergency-actions";
 import type { AlertEvent } from "./fleet-alerts";
 
 export const rememberEvents = `
@@ -49,6 +50,12 @@ export type Step = {
 };
 export type Receipt = {
   event_id: string;
+  editable: number;
+  revision: number | null;
+  note: string | null;
+  status: ActionRecord["status"] | null;
+  updated: number | null;
+  completed: number | null;
   confirmed: number;
   username: string | null;
   supervisor_level: number | null;

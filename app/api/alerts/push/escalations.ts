@@ -1,3 +1,4 @@
+import { retainedActions } from "@/lib/emergency-actions";
 import { env } from "cloudflare:workers";
 import type { AlertEvent } from "@/lib/fleet-alerts";
 import { recordRound, recentIds } from "@/lib/emergency-history";
@@ -198,21 +199,22 @@ export async function dispatchEscalations(now: number) {
     // Keep receipts for the entire outage, even after history rotation.
     const live = JSON.stringify(events.map((e) => e.id));
     const cutoff = now - 86400000;
+    const retained = `SELECT * FROM (${recentIds}) UNION ${retainedActions}`;
     await env.DB.batch([
       env.DB.prepare(
-        `DELETE FROM fleet_emergency_log WHERE detected<? AND event_id NOT IN (SELECT value FROM json_each(?)) AND event_id NOT IN (${recentIds})`
+        `DELETE FROM fleet_emergency_log WHERE detected<? AND event_id NOT IN (SELECT value FROM json_each(?)) AND event_id NOT IN (${retained})`
       ).bind(cutoff, live),
       env.DB.prepare(
-        `DELETE FROM fleet_escalation_rounds WHERE sent<? AND event_id NOT IN (SELECT value FROM json_each(?)) AND event_id NOT IN (${recentIds})`
+        `DELETE FROM fleet_escalation_rounds WHERE sent<? AND event_id NOT IN (SELECT value FROM json_each(?)) AND event_id NOT IN (${retained})`
       ).bind(cutoff, live),
       env.DB.prepare(
         "DELETE FROM fleet_escalation_repeat WHERE scheduled<? AND event_id NOT IN (SELECT value FROM json_each(?))"
       ).bind(cutoff, live),
       env.DB.prepare(
-        `DELETE FROM fleet_escalation_steps WHERE sent<? AND event_id NOT IN (SELECT value FROM json_each(?)) AND event_id NOT IN (${recentIds})`
+        `DELETE FROM fleet_escalation_steps WHERE sent<? AND event_id NOT IN (SELECT value FROM json_each(?)) AND event_id NOT IN (${retained})`
       ).bind(cutoff, live),
       env.DB.prepare(
-        `DELETE FROM fleet_escalation_ack WHERE confirmed<? AND event_id NOT IN (SELECT value FROM json_each(?)) AND event_id NOT IN (${recentIds})`
+        `DELETE FROM fleet_escalation_ack WHERE confirmed<? AND event_id NOT IN (SELECT value FROM json_each(?)) AND event_id NOT IN (${retained})`
       ).bind(cutoff, live),
       env.DB.prepare(
         "DELETE FROM fleet_escalation_delivery WHERE claimed<? AND event_id NOT IN (SELECT value FROM json_each(?))"

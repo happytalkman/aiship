@@ -132,3 +132,144 @@ dialog.emergency-history {
     gap: 4px;
   }
 }
+.action-summary {
+  --action: #bcd6ed;
+  margin-top: 10px;
+  border-left: 3px solid var(--action);
+  border-radius: 6px;
+  padding: 9px 12px;
+  background: #091e33;
+  color: #bcd6ed;
+}
+.action-summary[data-state="조치 중"] {
+  --action: #8bdfff;
+}
+.action-summary[data-state="보류"] {
+  --action: #ffd18a;
+}
+.action-summary[data-state="조치 완료"] {
+  --action: #8de8cf;
+}
+.action-line,
+.action-editor label,
+.action-filters {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.action-line b,
+.action-done {
+  color: var(--action);
+  font-weight: 700;
+}
+.action-summary time {
+  display: inline;
+}
+.push-scroll .action-summary p {
+  color: var(--fg);
+  white-space: pre-wrap;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.action-versions {
+  border-top: 1px solid var(--edge);
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.action-versions summary {
+  cursor: pointer;
+  color: #93dfff;
+}
+.action-versions > div {
+  margin: 10px 0;
+  border-left: 2px solid #365775;
+  padding-left: 10px;
+}
+.action-filters {
+  padding: 10px clamp(14px, 4vw, 22px) 0;
+  justify-content: flex-start;
+}
+.action-filters button {
+  gap: 4px;
+  font-size: 13px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid #375676;
+  color: #c3d9f0;
+}
+.action-filters button[aria-pressed="true"] {
+  background: #153e55;
+  color: #a1e8ff;
+  border-color: #69d6ff;
+}
+.action-notice {
+  padding: 8px clamp(14px, 4vw, 22px) 0;
+  color: #8de8cf;
+}
+.alert-sync .action-editor form {
+  display: flex;
+  gap: 0;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  flex-direction: column;
+  min-height: 0;
+}
+.action-editor h4 {
+  font-size: 17px;
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.action-editor label {
+  font-size: 16px;
+  font-weight: 650;
+  margin: 18px 0 7px;
+}
+.action-editor label small {
+  color: #bcd6ed;
+  font-size: 13px;
+}
+.action-editor textarea {
+  display: block;
+  width: 100%;
+  min-height: 104px;
+  resize: vertical;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.55;
+  background: #071a2e;
+  color: var(--fg);
+  border: 1px solid #537490;
+  border-radius: 10px;
+  padding: 11px;
+  margin: 0 0 10px;
+}
+.action-editor textarea::placeholder {
+  color: #95adc5;
+}
+.action-editor textarea:focus-visible,
+.action-versions summary:focus-visible {
+  outline: 2px solid #8bdfff;
+}
+.action-editor p[role="alert"] {
+  margin-top: 12px;
+}
+@media (max-width: 490px) {
+  .action-filters {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    padding-inline: 10px;
+  }
+  .action-filters button {
+    flex-direction: column;
+    line-height: 1.35;
+    padding: 5px 0;
+    gap: 1px;
+    height: 100%;
+  }
+  .action-summary {
+    padding: 8px;
+  }
+}
